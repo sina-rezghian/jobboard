@@ -64,7 +64,7 @@ export default function Board() {
   }>();
   const user = session?.user;
   const employer = user?.role === "employer";
-  const demo = session?.demo_mode;
+  const demo = session?.demo_mode || process.env.NEXT_PUBLIC_PORTFOLIO_DEMO === "1";
   const params = new URLSearchParams();
   for (const [field, value] of Object.entries(filters)) {
     for (const option of [value].flat())
@@ -332,6 +332,7 @@ export default function Board() {
         </div>
       </header>
       <main>
+        {demo && <p role="note" style={{ padding: "12px 20px", background: "#edf1f7", color: "#24364d", borderRadius: 8, marginBottom: 16 }}>Portfolio demo — fictional vacancies and sample accounts; no real applications or uploads.</p>}
         {!saved && (
           <section className="hero">
             <div className="wrap">
