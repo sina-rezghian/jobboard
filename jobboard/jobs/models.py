@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from django.db import models
+from resumes.validation import private_resume_name, validate_resume
 from django.db.models import Q
 
 from accounts.models import EmployerProfile, JobSeekerProfile
@@ -170,8 +171,13 @@ class Job(models.Model):
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
+    is_published = models.BooleanField(default=True, db_index=True)
 
     objects = JobManager()
+
+    class Meta:
+        indexes = [models.Index(fields=["is_published", "-created_at"], name="jobs_published_recent_idx")]
+        constraints = [models.CheckConstraint(condition=Q(min_salary__lte=models.F("max_salary")) | Q(min_salary__isnull=True) | Q(max_salary__isnull=True), name="job_valid_salary_range")]
 
     def __str__(self):
         return self.title
@@ -226,7 +232,7 @@ class JobApplication(models.Model):
 
     job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="applications")
     jobseeker = models.ForeignKey(JobSeekerProfile, on_delete=models.CASCADE, related_name="applications")
-    resume = models.FileField(upload_to="resumes/")
+    resume = models.FileField(upload_to=private_resume_name, validators=[validate_resume])
     cover_letter = models.TextField(blank=True, null=True)
     # Optional note from the job seeker (visible to the employer).
     note = models.TextField(blank=True, null=True)
@@ -236,6 +242,10 @@ class JobApplication(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="submitted")
 
     objects = JobApplicationManager()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["job", "jobseeker"], name="one_application_per_job_candidate")]
+        indexes = [models.Index(fields=["jobseeker", "-submitted_at"], name="apps_candidate_recent_idx"), models.Index(fields=["job", "status"], name="apps_job_status_idx")]
 
     def __str__(self):
         return f"{self.jobseeker.user.username} → {self.job.title}"

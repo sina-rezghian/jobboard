@@ -60,10 +60,10 @@
   <div class="d-flex flex-wrap gap-2">
     {% if user.is_authenticated and user.role == 'jobseeker' %}
       <a class="btn btn-primary" href="{% url 'apply_job' job.id %}">Apply now</a>
-      <a
+      <form method="post" action="{% url 'toggle_saved_job' job.id %}?next={{ request.get_full_path|urlencode }}" class="d-inline">{% csrf_token %}<button type="submit" 
         class="btn {% if is_saved %}btn-success{% else %}btn-outline-secondary{% endif %}"
-        href="{% url 'toggle_saved_job' job.id %}?next={{ request.get_full_path|urlencode }}"
-      >{% if is_saved %}Saved{% else %}Save job{% endif %}</a>
+        
+      >{% if is_saved %}Saved{% else %}Save job{% endif %}</button></form>
 	  {% elif not user.is_authenticated %}
 	    {% url 'apply_job' job.id as apply_url %}
 	    <a class="btn btn-primary" href="{% url 'login' %}?next={{ apply_url|urlencode }}">Login to apply</a>

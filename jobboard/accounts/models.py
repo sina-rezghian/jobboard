@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from resumes.validation import private_resume_name, validate_resume
 
 
 class User(AbstractUser):
@@ -35,7 +36,7 @@ class JobSeekerProfile(models.Model):
     education = models.CharField(max_length=100, blank=True, null=True)
     skills = models.TextField(blank=True, null=True)
     phone = models.CharField(max_length=20, blank=True, null=True)
-    resume = models.FileField(upload_to='resumes/', blank=True, null=True)
+    resume = models.FileField(upload_to=private_resume_name, validators=[validate_resume], blank=True, null=True)
 
     def __str__(self):
         return self.full_name

@@ -34,7 +34,7 @@
                   <div class="mt-1"><strong>Keywords:</strong> {{ a.keywords|default:"-" }}</div>
                   <div class="mt-1"><strong>Skills:</strong> {{ a.skills|default:"-" }}</div>
                 </div>
-                <a class="btn btn-outline-danger btn-sm" href="{% url 'delete_job_alert' a.id %}">Delete</a>
+                <form method="post" action="{% url 'delete_job_alert' a.id %}" class="d-inline">{% csrf_token %}<button type="submit"  class="btn btn-outline-danger btn-sm" >Delete</button></form>
               </div>
             </div>
           {% endfor %}

@@ -47,7 +47,7 @@
               </td>
               <td>
                 {% if a.resume %}
-                  <a href="{{ a.resume.url }}" target="_blank" rel="noopener">Download</a>
+                  <a href="{% url 'application_resume_download' a.id %}" target="_blank" rel="noopener">Download</a>
                 {% else %}
                   —
                 {% endif %}
@@ -57,7 +57,7 @@
                   <a class="btn btn-outline-primary btn-sm" href="{% url 'application_detail' a.id %}?next={{ request.get_full_path|urlencode }}">Details</a>
                   <a class="btn btn-outline-secondary btn-sm" href="{% url 'schedule_interview' a.id %}?next={{ request.get_full_path|urlencode }}">Schedule</a>
                   {% if a.status != 'rejected' %}
-                    <a class="btn btn-outline-danger btn-sm" href="{% url 'reject_application' a.id %}?next={{ request.get_full_path|urlencode }}">Reject</a>
+                    <form method="post" action="{% url 'reject_application' a.id %}?next={{ request.get_full_path|urlencode }}" class="d-inline">{% csrf_token %}<button type="submit"  class="btn btn-outline-danger btn-sm" >Reject</button></form>
                   {% endif %}
                 </div>
               </td>

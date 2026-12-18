@@ -11,6 +11,8 @@ from django.core.paginator import Paginator
 from django.db.models import Q, Count
 from django.db.models.functions import TruncDate
 from django.http import JsonResponse
+from django.views.decorators.http import require_POST
+from django.db import IntegrityError, transaction
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils import timezone
@@ -356,7 +358,7 @@ def job_list(request):
     if experience_level and experience_level not in valid_experience_levels:
         experience_level = ""
 
-    qs = Job.objects.select_related("employer").search(
+    qs = Job.objects.filter(is_published=True).select_related("employer").search(
         q=q,
         min_salary=min_salary,
         max_salary=max_salary,
@@ -426,7 +428,7 @@ def skill_suggestions_api(request):
 
 
 def job_detail(request, job_id):
-    job = get_object_or_404(Job, id=job_id)
+    job = get_object_or_404(Job, id=job_id, is_published=True)
     is_saved = False
     if request.user.is_authenticated and getattr(request.user, "role", "") == "jobseeker":
         seeker_profile = JobSeekerProfile.objects.filter(user=request.user).first()
@@ -440,7 +442,7 @@ def job_detail(request, job_id):
 # -----------------------------
 @jobseeker_required
 def apply_job(request, job_id):
-    job = get_object_or_404(Job, id=job_id)
+    job = get_object_or_404(Job, id=job_id, is_published=True)
 
     seeker_profile = _ensure_jobseeker_profile(request.user)
     if not seeker_profile:
@@ -473,8 +475,13 @@ def apply_job(request, job_id):
                 cover_letter=cover_letter or None,
                 note=note or None,
             )
-            app.save()
-            record_application_event(app, "submitted", "Application submitted")
+            try:
+                with transaction.atomic():
+                    app.save()
+                    record_application_event(app, "submitted", "Application submitted")
+            except IntegrityError:
+                messages.info(request, "You already applied to this job.")
+                return redirect("my_applications")
 
             # In-app notification for employer
             employer_user = job.employer.user
@@ -625,6 +632,9 @@ def employer_applications(request):
 
 @employer_required
 def employer_sms_log(request):
+    if not settings.DEBUG:
+        from django.http import Http404
+        raise Http404
 
     try:
         EmployerProfile.objects.get(user=request.user)
@@ -689,6 +699,7 @@ def employer_sms_log(request):
         {"entries": entries, "kind": kind},
     )
 
+@login_required
 def application_detail(request, application_id):
     application = get_object_or_404(JobApplication, id=application_id)
 
@@ -718,7 +729,7 @@ def application_detail(request, application_id):
         note_content = (request.POST.get("note_content") or "").strip()
         if note_content:
             ApplicationNote.objects.create(application=application, employer=employer_profile, content=note_content)
-            record_application_event(application, "note", "Employer added a note")
+            
             messages.success(request, "Note saved.")
             return redirect(f"/jobs/application/{application.id}/?next={next_url}" if next_url else f"/jobs/application/{application.id}/")
 
@@ -814,6 +825,7 @@ def schedule_interview(request, application_id):
 
 
 @employer_required
+@require_POST
 def reject_application(request, application_id):
     application = get_object_or_404(JobApplication, id=application_id)
 
@@ -832,7 +844,9 @@ def reject_application(request, application_id):
         return redirect("home")
 
     application.status = "rejected"
-    application.save()
+    application.interview_date = None
+    application.interview_time = None
+    application.save(update_fields=["status", "interview_date", "interview_time"])
     record_application_event(application, "rejected", "Application rejected")
 
     send_application_status_notification(application, kind="rejected")
@@ -847,15 +861,7 @@ def reject_application(request, application_id):
 # -----------------------------
 # Bonus: Recommended jobs
 # -----------------------------
-@jobseeker_required
-def recommended_jobs(request):
-    """Profile/resume-aware recommendation with sensible fallback."""
-    try:
-        seeker_profile = JobSeekerProfile.objects.get(user=request.user)
-    except JobSeekerProfile.DoesNotExist:
-        messages.error(request, "You must be a job seeker.")
-        return redirect("home")
-
+def recommend_for_profile(seeker_profile):
     latest_resume = Resume.objects.filter(jobseeker=seeker_profile).order_by("-created_at").first()
 
     seeker_skills = _tokenize_reco_text(
@@ -868,7 +874,7 @@ def recommended_jobs(request):
     )
 
     scored = []
-    for job in Job.objects.select_related("employer").recent()[:300]:
+    for job in Job.objects.filter(is_published=True).select_related("employer").recent()[:300]:
         job_skills = set(job.skills_list())
         hay = f"{job.title} {job.description or ''} {job.required_skills or ''} {job.location or ''}".lower()
 
@@ -907,8 +913,22 @@ def recommended_jobs(request):
         used_fallback = True
         recommendations = [
             {"job": job, "score": 0, "overlap": 0, "overlap_terms": []}
-            for job in Job.objects.select_related("employer").recent()[:12]
+            for job in Job.objects.filter(is_published=True).select_related("employer").recent()[:12]
         ]
+
+    return recommendations, used_fallback
+
+
+@jobseeker_required
+def recommended_jobs(request):
+    """Profile/resume-aware recommendation with sensible fallback."""
+    try:
+        seeker_profile = JobSeekerProfile.objects.get(user=request.user)
+    except JobSeekerProfile.DoesNotExist:
+        messages.error(request, "You must be a job seeker.")
+        return redirect("home")
+
+    recommendations, used_fallback = recommend_for_profile(seeker_profile)
 
     return render(
         request,
@@ -922,6 +942,7 @@ def recommended_jobs(request):
 
 
 @jobseeker_required
+@require_POST
 def toggle_saved_job(request, job_id: int):
     seeker = _ensure_jobseeker_profile(request.user)
     if not seeker:
@@ -976,6 +997,7 @@ def job_alerts(request):
     return render(request, "jobs/job_alerts.html", {"alerts": alerts, "form": form})
 
 @jobseeker_required
+@require_POST
 def delete_job_alert(request, alert_id: int):
     seeker = JobSeekerProfile.objects.get(user=request.user)
     from .models import JobAlert
@@ -1040,7 +1062,7 @@ def dashboard(request):
 # Public landing page
 # -----------------------------
 def home_public(request):
-    recent_jobs = Job.objects.select_related("employer").order_by("-created_at")[:12]
+    recent_jobs = Job.objects.filter(is_published=True).select_related("employer").order_by("-created_at")[:12]
     featured_companies = (
         EmployerProfile.objects.annotate(jobs_count=Count("jobs"))
         .order_by("-jobs_count", "company_name")[:8]
@@ -1058,7 +1080,7 @@ def home_public(request):
                 pass
 
     stats = {
-        "jobs": Job.objects.count(),
+        "jobs": Job.objects.filter(is_published=True).count(),
         "companies": EmployerProfile.objects.count(),
         "applications": applications_count,
         "show_applications": show_applications_stat,

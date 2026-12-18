@@ -48,3 +48,23 @@ def resume_list(request):
 
     resumes = Resume.objects.filter(jobseeker=seeker_profile).order_by("-created_at")
     return render(request, "resumes/list.html", {"resumes": resumes})
+
+
+@login_required
+def resume_download(request, resume_id):
+    from django.shortcuts import get_object_or_404
+    from .validation import download_resume
+    resume = get_object_or_404(Resume, id=resume_id, jobseeker__user=request.user)
+    return download_resume(resume.file)
+
+
+@login_required
+def application_resume_download(request, application_id):
+    from django.db.models import Q
+    from django.shortcuts import get_object_or_404
+    from .validation import download_resume
+    from jobs.models import JobApplication
+    application = get_object_or_404(JobApplication.objects.filter(
+        Q(jobseeker__user=request.user) | Q(job__employer__user=request.user)
+    ), id=application_id)
+    return download_resume(application.resume)

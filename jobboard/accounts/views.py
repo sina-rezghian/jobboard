@@ -13,7 +13,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.encoding import force_bytes
-from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
+from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode, url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
 from jobboard.email_demo import send_email_demo
@@ -84,7 +84,7 @@ def register_employer(request):
             employer_profile.save()
 
             _send_activation_email(request, user)
-            logger.info("Employer registered (pending activation): username=%s email=%s", username, email)
+            logger.info("Employer registered (pending activation): user_id=%s", user.pk)
 
             messages.success(
                 request,
@@ -124,7 +124,7 @@ def register_jobseeker(request):
             jobseeker_profile.save()
 
             _send_activation_email(request, user)
-            logger.info("JobSeeker registered (pending activation): username=%s email=%s", username, email)
+            logger.info("JobSeeker registered (pending activation): user_id=%s", user.pk)
 
             messages.success(
                 request,
@@ -159,7 +159,7 @@ def activate_account(request, uidb64: str, token: str):
         user.is_active = True
         user.is_email_verified = True
         user.save(update_fields=["is_active", "is_email_verified"])
-        logger.info("Account activated: username=%s email=%s", user.username, user.email)
+        logger.info("Account activated: user_id=%s", user.pk)
         messages.success(request, "Your account has been activated. You can now log in.")
         return redirect("login")
 
@@ -206,7 +206,7 @@ def user_login(request):
 # -----------------------------
 # Logout View
 # -----------------------------
-@require_http_methods(["POST", "GET"])
+@require_POST
 def user_logout(request):
     username = request.user.username if request.user.is_authenticated else None
     logout(request)
@@ -218,6 +218,9 @@ def user_logout(request):
 
 
 def sms_activate(request):
+    if not settings.DEBUG:
+        from django.http import Http404
+        raise Http404
     if request.method == "POST":
         username = (request.POST.get("username") or "").strip()
         code = (request.POST.get("code") or "").strip()
@@ -314,9 +317,8 @@ def _send_demo_sms_activation(user: User, phone: str | None) -> str:
         meta={"user_id": user.pk, "username": user.username, "role": getattr(user, "role", None)},
     )
     logger.info(
-        "SMS activation code generated: username=%s code=%s ttl=%ss",
-        user.username,
-        code,
+        "SMS activation code generated: user_id=%s ttl=%ss",
+        user.pk,
         ttl_seconds,
     )
     return code
@@ -324,6 +326,9 @@ def _send_demo_sms_activation(user: User, phone: str | None) -> str:
 
 @require_POST
 def sms_send_code(request):
+    if not settings.DEBUG:
+        from django.http import Http404
+        raise Http404
     username = (request.POST.get("username") or "").strip()
     if not username:
         return JsonResponse({"ok": False, "message": "Please enter your username first."}, status=400)
@@ -366,18 +371,18 @@ def notification_mark_read(request, notification_id):
     notif.is_read = True
     notif.save(update_fields=["is_read"])
     next_url = request.POST.get("next") or request.META.get("HTTP_REFERER") or "/"
-    return redirect(next_url)
+    return redirect(next_url if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()) else "/")
 
 @login_required
 @require_POST
 def notifications_mark_all_read(request):
     Notification.objects.filter(user=request.user, is_read=False).update(is_read=True)
     next_url = request.POST.get("next") or request.META.get("HTTP_REFERER") or "/"
-    return redirect(next_url)
+    return redirect(next_url if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()) else "/")
 
 def toggle_ui_dir(request):
     # simple RTL/LTR toggle stored in session
     cur = request.session.get("ui_dir")
     request.session["ui_dir"] = "rtl" if cur != "rtl" else "ltr"
     next_url = request.GET.get("next") or request.META.get("HTTP_REFERER") or "/"
-    return redirect(next_url)
+    return redirect(next_url if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()) else "/")

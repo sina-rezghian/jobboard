@@ -20,3 +20,17 @@ logs/
 .DS_Store
 .vscode/
 .idea/
+
+# Runtime data and private files
+jobboard/media/
+jobboard/backups/
+jobboard/staticfiles/
+*.dump
+.env.*
+!.env.example
+node_modules/
+.next/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.vercel/

@@ -40,6 +40,11 @@ def send_email_demo(
     if not to_emails:
         return
 
+    if not settings.DEBUG:
+        if not settings.DEMO_MODE:
+            send_mail(subject, message, from_email or settings.DEFAULT_FROM_EMAIL, list(to_emails), fail_silently=False)
+        return
+
     meta = dict(meta or {})
     now = datetime.now(timezone.utc).isoformat()
     payload = {

@@ -34,6 +34,8 @@ def send_sms_demo(
     tag: str = "SMS DEMO",
     meta: dict[str, Any] | None = None,
 ) -> Path | None:
+    if not settings.DEBUG:
+        return None
     try:
         log_path = getattr(settings, "SMS_DEMO_LOG", None)
         if not log_path:

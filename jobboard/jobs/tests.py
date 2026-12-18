@@ -184,7 +184,7 @@ class SavedJobsTests(TestCase):
     def test_toggle_saved_job_updates_saved_state(self):
         self.client.login(username="js_saved", password="pass")
 
-        resp = self.client.get(reverse("toggle_saved_job", args=[self.job.id]), {"next": reverse("job_list")})
+        resp = self.client.post(reverse("toggle_saved_job", args=[self.job.id]), {"next": reverse("job_list")})
         self.assertEqual(resp.status_code, 302)
         self.assertTrue(SavedJob.objects.filter(job=self.job, jobseeker=self.seeker_profile).exists())
 
@@ -192,7 +192,7 @@ class SavedJobsTests(TestCase):
         self.assertEqual(list_resp.status_code, 200)
         self.assertIn(self.job.id, list_resp.context["saved_job_ids"])
 
-        resp = self.client.get(reverse("toggle_saved_job", args=[self.job.id]), {"next": reverse("job_list")})
+        resp = self.client.post(reverse("toggle_saved_job", args=[self.job.id]), {"next": reverse("job_list")})
         self.assertEqual(resp.status_code, 302)
         self.assertFalse(SavedJob.objects.filter(job=self.job, jobseeker=self.seeker_profile).exists())
 
@@ -321,7 +321,7 @@ class NotificationTests(TestCase):
 
     def test_reject_sends_email(self):
         self.client.login(username="emp", password="pass")
-        resp = self.client.get(reverse("reject_application", args=[self.app.id]))
+        resp = self.client.post(reverse("reject_application", args=[self.app.id]))
         self.assertEqual(resp.status_code, 302)
         self.app.refresh_from_db()
         self.assertEqual(self.app.status, "rejected")

@@ -124,6 +124,8 @@ def process_job_alerts_for_job(job):
     from .models import JobAlert, JobAlertMatch
     from .models import _tokenize_csv  # reuse
 
+    if not job.is_published:
+        return
     title_desc = f"{job.title} {job.description or ''} {job.required_skills or ''}".lower()
     job_skills = set(_tokenize_csv(job.required_skills))
 
@@ -146,7 +148,7 @@ def process_alert_matches_for_alert(alert, *, limit: int = 250) -> int:
         return 0
 
     created_count = 0
-    qs = Job.objects.select_related("employer", "employer__user").recent()[:limit]
+    qs = Job.objects.filter(is_published=True).select_related("employer", "employer__user").recent()[:limit]
     for job in qs:
         title_desc = f"{job.title} {job.description or ''} {job.required_skills or ''}".lower()
         job_skills = set(_tokenize_csv(job.required_skills))

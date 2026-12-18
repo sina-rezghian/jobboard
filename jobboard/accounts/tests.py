@@ -24,7 +24,7 @@ class SmsActivationTests(TestCase):
             {
                 "username": "u2",
                 "email": "u2@example.com",
-                "password": "pass12345",
+                "password": "Demo-Strong-Account-271!",
                 "full_name": "User Two",
                 "education": "CS",
                 "skills": "python, django",
