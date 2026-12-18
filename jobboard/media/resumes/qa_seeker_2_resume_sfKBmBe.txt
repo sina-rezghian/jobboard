@@ -1,3 +1,0 @@
-Resume for Demo Seeker 2
-Education: BEng Software Engineering
-Skills: git, javascript, postgresql, rest, ui/ux

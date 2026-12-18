@@ -27,6 +27,42 @@ def _append_jsonl(path: Path, payload: dict[str, Any]) -> None:
         f.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
 
+def read_employer_sms_log(employer_id: int, kind: str | None = None) -> list[dict]:
+    """Return bounded, newest-first records for one employer in development."""
+    log_path = getattr(settings, "SMS_DEMO_LOG", None)
+    if not settings.DEBUG or settings.DEMO_MODE or not log_path:
+        return []
+    shared = Path(log_path)
+    local = shared.parent / "sms" / f"employer_{employer_id}.jsonl"
+    try:
+        with (local if local.exists() else shared).open("rb") as stream:
+            stream.seek(0, 2)
+            start = max(0, stream.tell() - 262144)
+            stream.seek(start)
+            if start:
+                stream.readline()
+            lines = stream.read(262144).splitlines()
+    except OSError:
+        return []
+    results = []
+    for line in reversed(lines):
+        try:
+            item = json.loads(line)
+        except (ValueError, UnicodeError):
+            continue
+        if not isinstance(item, dict):
+            continue
+        meta = item.get("meta")
+        if not isinstance(meta, dict) or meta.get("employer_user_id") != employer_id:
+            continue
+        if kind in {"interview", "rejected"} and meta.get("kind") != kind:
+            continue
+        results.append({**item, "kind": meta.get("kind")})
+        if len(results) >= 100:
+            break
+    return results
+
+
 def send_sms_demo(
     phone: str,
     message: str,

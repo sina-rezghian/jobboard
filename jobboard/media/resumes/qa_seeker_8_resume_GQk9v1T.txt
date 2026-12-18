@@ -1,3 +1,0 @@
-Resume for Demo Seeker 8
-Education: MSc Data Science
-Skills: aws, figma, git, java, javascript

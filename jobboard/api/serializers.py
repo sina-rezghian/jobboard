@@ -1,7 +1,10 @@
+import re
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from accounts.models import EmployerProfile, JobSeekerProfile, Notification
 from jobs.models import Job, JobType, ExperienceLevel, JobApplication, JobApplicationEvent, JobAlert, JobAlertMatch, ApplicationNote
@@ -33,6 +36,14 @@ class AccountSerializer(serializers.ModelSerializer):
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField(max_length=150)
     password = serializers.CharField(write_only=True, max_length=128, trim_whitespace=False)
+
+
+class SmsSendSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=150)
+
+
+class SmsActivateSerializer(SmsSendSerializer):
+    code = serializers.RegexField(r'^[0-9]{6}$')
 
 
 class RegistrationSerializer(LoginSerializer):
@@ -118,6 +129,11 @@ class ResumeSerializer(serializers.ModelSerializer):
         fields = ['id', 'file', 'title', 'education', 'skills', 'created_at']
         read_only_fields = ['id', 'created_at']
 
+    def validate(self, attrs):
+        if self.instance and 'file' in attrs:
+            raise serializers.ValidationError({'file': 'Upload a new resume to replace the current file.'})
+        return attrs
+
 
 class EventSerializer(serializers.ModelSerializer):
     class Meta:
@@ -139,27 +155,44 @@ class ApplicationSerializer(serializers.ModelSerializer):
     candidate = serializers.CharField(source='jobseeker.full_name', read_only=True)
     candidate_skills = serializers.CharField(source='jobseeker.skills', read_only=True)
     candidate_education = serializers.CharField(source='jobseeker.education', read_only=True)
+    candidate_email = serializers.SerializerMethodField()
+    has_resume = serializers.SerializerMethodField()
     events = serializers.SerializerMethodField()
     notes = serializers.SerializerMethodField()
 
     class Meta:
         model = JobApplication
-        fields = ['id', 'job', 'candidate', 'candidate_skills', 'candidate_education', 'status', 'cover_letter', 'note', 'submitted_at', 'interview_date', 'interview_time', 'events', 'notes']
+        fields = ['id', 'job', 'candidate', 'candidate_skills', 'candidate_education', 'candidate_email', 'has_resume', 'status', 'cover_letter', 'note', 'submitted_at', 'interview_date', 'interview_time', 'events', 'notes']
         read_only_fields = fields
 
+    @extend_schema_field(EventSerializer(many=True))
     def get_events(self, instance):
         events = instance.events.all()
         return EventSerializer([event for event in events if event.status != 'note'], many=True).data
 
+    @extend_schema_field(NoteSerializer(many=True))
     def get_notes(self, instance):
         request = self.context.get('request')
         if request and request.user.role == User.Role.EMPLOYER:
-            return NoteSerializer(instance.notes.all(), many=True).data
+            return NoteSerializer(
+                [note for note in instance.notes.all() if note.employer_id == instance.job.employer_id],
+                many=True,
+            ).data
         return []
+
+    def get_candidate_email(self, instance) -> str | None:
+        request = self.context.get('request')
+        if request and request.user.pk == instance.job.employer.user_id:
+            return instance.jobseeker.user.email
+        return None
+
+    def get_has_resume(self, instance) -> bool:
+        return bool(instance.resume)
 
 
 class ApplySerializer(serializers.Serializer):
     job_id = serializers.IntegerField(min_value=1)
+    resume_id = serializers.IntegerField(min_value=1, required=False)
     cover_letter = serializers.CharField(max_length=10000, required=False, allow_blank=True)
     note = serializers.CharField(max_length=4000, required=False, allow_blank=True)
 
@@ -203,7 +236,27 @@ class MatchSerializer(serializers.ModelSerializer):
 
 
 class NotificationSerializer(serializers.ModelSerializer):
+    url = serializers.SerializerMethodField()
+
     class Meta:
         model = Notification
         fields = ['id', 'title', 'message', 'url', 'is_read', 'created_at']
         read_only_fields = fields
+
+    def get_url(self, instance) -> str | None:
+        url = instance.url or ''
+        role = self.context['request'].user.role
+        dashboard = '/employer' if role == User.Role.EMPLOYER else '/candidate'
+        application = re.fullmatch(r'/(?:jobs/application|dashboard/applications)/(\d+)/?', url)
+        if application:
+            view = '&view=applicants' if role == User.Role.EMPLOYER else ''
+            return f'{dashboard}?application={application[1]}{view}'
+        match = re.fullmatch(r'/jobs/(\d+)/?', url)
+        if match:
+            return f'/?job={match[1]}'
+        return {
+            '/jobs/dashboard/': dashboard,
+            '/jobs/alerts/inbox/': '/candidate?view=matches',
+            '/jobs/my-applications/': '/candidate?view=applications',
+            '/jobs/recommended/': '/candidate?view=recommended',
+        }.get(url)

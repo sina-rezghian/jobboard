@@ -235,43 +235,44 @@ def sms_activate(request):
             messages.error(request, "User not found.")
             return redirect("sms_activate")
 
-        ttl_seconds = max(60, int(getattr(settings, "SMS_ACTIVATION_TTL_SECONDS", 600)))
-        cached = cache.get(f"sms_activation:{user.pk}")
-        persisted = (user.sms_activation_code or "").strip()
-        sent_at = user.sms_activation_sent_at
-        persisted_valid = bool(
-            persisted
-            and sent_at
-            and (timezone.now() - sent_at) <= timedelta(seconds=ttl_seconds)
-        )
-
-        if not cached and not persisted_valid:
+        valid_codes = activation_codes(user)
+        if not valid_codes:
             messages.error(request, "No active code found (expired). Please register again or use email activation.")
             return redirect("sms_activate")
 
-        valid_codes = set()
-        if cached:
-            valid_codes.add(str(cached))
-        if persisted_valid:
-            valid_codes.add(str(persisted))
-        if code not in valid_codes:
+        if not any(secrets.compare_digest(code.encode(), value.encode()) for value in valid_codes):
             messages.error(request, "Invalid code.")
             return redirect("sms_activate")
 
-        user.is_active = True
-        user.is_email_verified = True
-        user.sms_activation_code = None
-        user.sms_activation_sent_at = None
-        user.save(update_fields=["is_active", "is_email_verified", "sms_activation_code", "sms_activation_sent_at"])
-
-        cache.delete(f"sms_activation:{user.pk}")
-        login(request, user)
-        request.session.set_expiry(getattr(settings, "SESSION_COOKIE_AGE", 3600))
-        request.session["role"] = getattr(user, "role", "")
+        activate_sms_account(request, user)
         messages.success(request, "Account activated successfully and you are now logged in.")
         return redirect("home")
 
     return render(request, "accounts/sms_activate.html")
+
+
+def activation_codes(user):
+    """Return codes that have not expired in either supported simulation store."""
+    ttl_seconds = max(60, int(getattr(settings, "SMS_ACTIVATION_TTL_SECONDS", 600)))
+    cached = cache.get(f"sms_activation:{user.pk}")
+    persisted = (user.sms_activation_code or "").strip()
+    sent_at = user.sms_activation_sent_at
+    valid_codes = {str(cached)} if cached else set()
+    if persisted and sent_at and timezone.now() - sent_at <= timedelta(seconds=ttl_seconds):
+        valid_codes.add(persisted)
+    return valid_codes
+
+
+def activate_sms_account(request, user):
+    user.is_active = True
+    user.is_email_verified = True
+    user.sms_activation_code = None
+    user.sms_activation_sent_at = None
+    user.save(update_fields=["is_active", "is_email_verified", "sms_activation_code", "sms_activation_sent_at"])
+    cache.delete(f"sms_activation:{user.pk}")
+    login(request, user)
+    request.session.set_expiry(getattr(settings, "SESSION_COOKIE_AGE", 3600))
+    request.session["role"] = user.role
 
 
 def home(request):

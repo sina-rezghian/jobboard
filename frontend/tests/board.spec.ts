@@ -73,11 +73,13 @@ test("Candidate session, bookmark persistence and required resume handoff", asyn
   await expect(page.locator("article")).toHaveCount(1);
   await card.locator("h3 button").click();
   await page.getByText("Apply now").click();
-  await expect(page).toHaveURL(/\/resumes\/upload\/$/);
+  await expect(page).toHaveURL(/\/candidate\?apply=\d+$/);
+  await page.getByRole("link", { name: "Upload a resume" }).click();
+  await expect(page).toHaveURL(/\/candidate\?view=resumes&resumeFor=\d+$/);
   await expect(
-    page.getByRole("heading", { name: "Upload a resume" }),
+    page.getByRole("link", { name: "Back to application" }),
   ).toBeVisible();
-  await expect(page.locator('form[method="post" i]').last()).toBeVisible();
+  await expect(page.locator('input[type="file"]')).toBeVisible();
   await page.goto("/");
   await expect(page.getByText("Sign out")).toBeVisible();
   await page.getByText("Saved jobs", { exact: true }).click();
@@ -110,6 +112,6 @@ test("Employer publishing form", async ({ page }) => {
     .click();
   await expect(page.getByText("Sign out")).toBeVisible();
   await page.getByText("Post a job").click();
-  await expect(page).toHaveURL(/\/jobs\/create\/$/);
-  await expect(page.locator('input[name="title"]')).toBeVisible();
+  await expect(page).toHaveURL(/\/employer\?view=vacancies&create=1$/);
+  await expect(page.getByLabel("Job title")).toBeVisible();
 });

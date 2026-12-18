@@ -715,3 +715,90 @@ article {
     transition: none;
   }
 }
+
+.skip-link {
+  position: absolute;
+  z-index: 20;
+  top: 8px;
+  inset-inline-start: 8px;
+  background: white;
+  padding: 8px 14px;
+  transform: translateY(-160%);
+}
+.skip-link:focus {
+  transform: none;
+}
+.site-header .wrap {
+  gap: clamp(16px, 3.5vw, 54px);
+}
+.site-header .actions {
+  gap: clamp(10px, 1.5vw, 23px);
+}
+.site-header nav {
+  gap: clamp(14px, 2vw, 30px);
+}
+.direction-control {
+  color: var(--quiet);
+  font-size: 12px;
+}
+.demo-entry {
+  margin-top: 21px;
+}
+.demo-entry p {
+  margin: 0 0 12px;
+  font-size: 14px;
+  max-width: 470px;
+  background: #f2f1ff;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.demo-entry div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.demo-entry .button {
+  min-height: 44px;
+  padding-inline: 16px;
+}
+.demo-message {
+  background: #f2f1ff;
+  color: #4833a4;
+  padding: 10px 0;
+}
+.demo-message .wrap {
+  display: block;
+}
+.advanced label {
+  min-height: 0;
+  display: grid;
+  gap: 5px;
+  margin-block: 12px;
+}
+.advanced input,
+.advanced select {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 7px;
+  padding: 8px;
+  width: 100%;
+}
+@media (max-width: 650px) {
+  .hero .demo-entry p {
+    display: block;
+  }
+  .demo-entry .button {
+    flex: 1;
+    padding-inline: 10px;
+  }
+}
+
+.skill-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.skill-suggestions button {
+  min-height: 34px;
+  padding-inline: 5px;
+}

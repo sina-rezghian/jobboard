@@ -1,3 +1,5 @@
+from secrets import compare_digest
+
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
@@ -6,6 +8,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, OuterRef, F
+from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
@@ -20,15 +23,30 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from drf_spectacular.utils import extend_schema, extend_schema_view, OpenApiTypes
 from accounts.models import EmployerProfile, JobSeekerProfile, Notification
+from accounts.views import activation_codes, activate_sms_account, _get_activation_phone, _send_demo_sms_activation
+from jobboard.sms_demo import read_employer_sms_log
+from jobs.constants import UK_CITIES
 from jobs.models import Job, JobApplication, JobApplicationEvent, SavedJob, JobAlert, JobAlertMatch, ApplicationNote
 from jobs.utils import process_job_alerts_for_job, process_alert_matches_for_alert, send_application_status_notification
-from jobs.views import recommend_for_profile, _last_7_days_application_series
+from jobs.views import (
+    _apply_skill_suggestions,
+    _extract_skill_tokens,
+    _last_7_days_application_series,
+    _skill_suggestions_by_prefix,
+    recommend_for_profile,
+)
 from resumes.models import Resume
 from resumes.validation import download_resume
+from resumes.sample_pdf import SAMPLE_RESUME_NAME
+from .sandbox import (
+    DEMO_ALERT_LIMIT, DEMO_EVENT_LIMIT, DEMO_JOB_LIMIT, DEMO_NOTE_LIMIT, DemoRoleSerializer,
+    DemoStartThrottle, SampleResumeSerializer, jobs_for_user, sign_in_demo,
+)
 from .serializers import (
     AccountSerializer, LoginSerializer, RegistrationSerializer, EmployerSerializer, CandidateSerializer,
     JobSerializer, JobSearchSerializer, ResumeSerializer, ApplicationSerializer, ApplySerializer,
     StatusSerializer, NoteSerializer, SavedSerializer, AlertSerializer, MatchSerializer, NotificationSerializer,
+    SmsSendSerializer, SmsActivateSerializer,
 )
 
 User = get_user_model()
@@ -44,7 +62,15 @@ def profile_for(user, role):
 
 
 def account_data(request):
-    data = {'user': None, 'profile': None, 'demo_mode': settings.DEMO_MODE}
+    data = {
+        'user': None,
+        'profile': None,
+        'demo_mode': settings.DEMO_MODE,
+        'sms_simulation': settings.DEBUG and not settings.DEMO_MODE,
+    }
+    sandbox = getattr(request, 'demo_sandbox', None)
+    if sandbox:
+        data['demo_expires_at'] = sandbox.expires_at.isoformat()
     if request.user.is_authenticated:
         data['user'] = AccountSerializer(request.user).data
         if request.user.role == User.Role.EMPLOYER:
@@ -107,17 +133,23 @@ class AuthViewSet(viewsets.ViewSet):
         user.save(update_fields=['is_active', 'is_email_verified'])
         return Response({'detail': 'Account verified. You can now sign in.'})
 
-    @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
-    @action(detail=False, methods=['post'])
+    @extend_schema(request=DemoRoleSerializer, responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=['post'], throttle_classes=[ScopedRateThrottle, DemoStartThrottle])
     def demo(self, request):
+        return self._demo_login(request)
+
+    @extend_schema(request=DemoRoleSerializer, responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=['post'], url_path='reset-demo', throttle_classes=[ScopedRateThrottle, DemoStartThrottle])
+    def reset_demo(self, request):
+        return self._demo_login(request, reset=True)
+
+    def _demo_login(self, request, reset=False):
         if not settings.DEMO_MODE:
             raise PermissionDenied('Demo access is disabled.')
-        role = request.data.get('role')
-        names = {User.Role.EMPLOYER: settings.DEMO_EMPLOYER_USERNAME, User.Role.JOBSEEKER: settings.DEMO_CANDIDATE_USERNAME}
-        if role not in names:
-            raise ValidationError({'role': 'Choose candidate or employer.'})
-        user = get_object_or_404(User, username=names[role], role=role, is_active=True, is_staff=False, is_superuser=False, is_email_verified=True)
-        login(request, user)
+        serializer = DemoRoleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        sign_in_demo(request._request, serializer.validated_data['role'], reset=reset)
+        request.user = request._request.user
         return Response({**account_data(request), 'csrf_token': get_token(request)})
 
     @extend_schema(request=None, responses=OpenApiTypes.OBJECT)
@@ -126,9 +158,45 @@ class AuthViewSet(viewsets.ViewSet):
         logout(request)
         return Response({'detail': 'Signed out.', 'csrf_token': get_token(request)})
 
+    @extend_schema(request=SmsSendSerializer, responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=['post'], url_path='sms-send')
+    @transaction.atomic
+    def sms_send(self, request):
+        if not settings.DEBUG or settings.DEMO_MODE:
+            raise Http404
+        serializer = SmsSendSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = get_object_or_404(
+            User.objects.select_for_update().filter(is_staff=False, is_superuser=False),
+            username=serializer.validated_data['username'], is_active=False,
+        )
+        _send_demo_sms_activation(user, _get_activation_phone(user))
+        return Response({'detail': 'Code generated. Check the Django terminal or SMS simulation log.'})
+
+    @extend_schema(request=SmsActivateSerializer, responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=['post'], url_path='sms-activate')
+    @transaction.atomic
+    def sms_activate(self, request):
+        if not settings.DEBUG or settings.DEMO_MODE:
+            raise Http404
+        serializer = SmsActivateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        fields = serializer.validated_data
+        user = get_object_or_404(
+            User.objects.select_for_update().filter(is_staff=False, is_superuser=False),
+            username=fields['username'], is_active=False,
+        )
+        code = fields['code'].encode()
+        if not any(compare_digest(code, value.encode()) for value in activation_codes(user)):
+            raise ValidationError({'code': 'The code is incorrect or expired.'})
+        activate_sms_account(request, user)
+        return Response({**account_data(request), 'csrf_token': get_token(request)})
+
     @extend_schema(request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT)
     @action(detail=False, methods=['patch'], permission_classes=[IsAuthenticated])
     def profile(self, request):
+        if settings.DEMO_MODE and {'phone', 'website'} & set(request.data):
+            raise ValidationError({'detail': 'Contact details are unavailable in the public demo.'})
         role = request.user.role
         instance = profile_for(request.user, role)
         serializer_class = EmployerSerializer if role == User.Role.EMPLOYER else CandidateSerializer
@@ -156,7 +224,7 @@ class AuthViewSet(viewsets.ViewSet):
 
 
 def public_jobs(user):
-    queryset = Job.objects.filter(is_published=True).select_related('employer')
+    queryset = jobs_for_user(Job.objects.filter(is_published=True).select_related('employer'), user)
     if user.is_authenticated and user.role == User.Role.JOBSEEKER:
         queryset = queryset.annotate(is_saved=Exists(SavedJob.objects.filter(job_id=OuterRef('pk'), jobseeker__user=user)))
     return queryset
@@ -198,16 +266,48 @@ class JobViewSet(viewsets.ReadOnlyModelViewSet):
         jobs = public_jobs(request.user)
         return Response({'jobs': jobs.count(), 'companies': jobs.values('employer').distinct().count(), 'featured': JobSerializer(jobs.order_by('-created_at')[:6], many=True).data})
 
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=False)
+    def skills(self, request):
+        preferred = []
+        user = request.user
+        if user.is_authenticated and user.role == User.Role.JOBSEEKER:
+            seeker = profile_for(user, User.Role.JOBSEEKER)
+            resume = Resume.objects.filter(jobseeker=seeker).order_by('-created_at', '-id').first()
+            preferred = _extract_skill_tokens(seeker.skills, getattr(resume, 'skills', None))
+        jobs = public_jobs(user).order_by('-created_at')
+        return Response({'results': _skill_suggestions_by_prefix(
+            request.query_params.get('q', '')[:200], jobs=jobs, preferred=preferred,
+        )})
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=True, url_path='application-skills', permission_classes=[IsAuthenticated])
+    def application_skills(self, request, pk=None):
+        seeker = profile_for(request.user, User.Role.JOBSEEKER)
+        job = self.get_object()
+        resume = select_resume(seeker, request.query_params.get('resume_id'))
+        return Response({'results': _apply_skill_suggestions(job, seeker, resume, jobs=public_jobs(request.user))})
+
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def recommended(self, request):
         seeker = profile_for(request.user, User.Role.JOBSEEKER)
         recommendations, fallback = recommend_for_profile(seeker)
-        return Response({'results': JobSerializer([item['job'] for item in recommendations], many=True).data, 'fallback': fallback})
+        return Response({
+            'results': JobSerializer([item['job'] for item in recommendations], many=True).data,
+            'matches': {str(item['job'].pk): item['overlap_terms'] for item in recommendations},
+            'fallback': fallback,
+        })
 
 
 class VacancyViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin, mixins.UpdateModelMixin, viewsets.GenericViewSet):
     serializer_class = JobSerializer
     queryset = Job.objects.none()
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=False)
+    def options(self, request):
+        profile_for(request.user, User.Role.EMPLOYER)
+        return Response({'locations': UK_CITIES, 'show_sms_log': settings.DEBUG and not settings.DEMO_MODE})
 
     def get_queryset(self):
         employer = profile_for(self.request.user, User.Role.EMPLOYER)
@@ -215,7 +315,10 @@ class VacancyViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Cr
 
     @transaction.atomic
     def perform_create(self, serializer):
-        job = serializer.save(employer=profile_for(self.request.user, User.Role.EMPLOYER))
+        employer = profile_for(self.request.user, User.Role.EMPLOYER)
+        if settings.DEMO_MODE and employer.jobs.count() >= DEMO_JOB_LIMIT:
+            raise ValidationError({'detail': f'The demo supports up to {DEMO_JOB_LIMIT} jobs.'})
+        job = serializer.save(employer=employer)
         if job.is_published:
             process_job_alerts_for_job(job)
 
@@ -227,12 +330,51 @@ class VacancyViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Cr
             process_job_alerts_for_job(job)
 
 
-class ResumeViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
+def select_resume(seeker, resume_id=None):
+    queryset = Resume.objects.filter(jobseeker=seeker).order_by('-created_at', '-id')
+    if resume_id is None:
+        return queryset.first()
+    try:
+        resume_id = int(resume_id)
+    except (ValueError, TypeError):
+        raise ValidationError({'resume_id': 'Enter a valid resume ID.'})
+    if not 1 <= resume_id <= 9223372036854775807:
+        raise ValidationError({'resume_id': 'Enter a valid resume ID.'})
+    return get_object_or_404(queryset, pk=resume_id)
+
+
+class ResumeViewSet(
+    mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin,
+    mixins.UpdateModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet,
+):
     serializer_class = ResumeSerializer
     queryset = Resume.objects.none()
+    http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
 
     def get_queryset(self):
         return Resume.objects.filter(jobseeker=profile_for(self.request.user, User.Role.JOBSEEKER)).order_by('-created_at', '-id')
+
+    def create(self, request, *args, **kwargs):
+        if settings.DEMO_MODE:
+            raise PermissionDenied('Use a sample resume in the public demo.')
+        return super().create(request, *args, **kwargs)
+
+    @extend_schema(request=SampleResumeSerializer, responses={201: ResumeSerializer})
+    @action(detail=False, methods=['post'])
+    @transaction.atomic
+    def sample(self, request):
+        if not settings.DEMO_MODE:
+            raise PermissionDenied('Sample resumes are available in the public demo.')
+        seeker = profile_for(request.user, User.Role.JOBSEEKER)
+        serializer = SampleResumeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        JobSeekerProfile.objects.select_for_update().get(pk=seeker.pk)
+        resume = Resume.objects.create(
+            jobseeker=seeker, file=SAMPLE_RESUME_NAME, title=serializer.validated_data['title'],
+            education='BSc Computer Science', skills='Accessibility, Product design, Python',
+        )
+        Resume.objects.filter(jobseeker=seeker).exclude(pk=resume.pk).delete()
+        return Response(self.get_serializer(resume).data, status=201)
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -241,6 +383,11 @@ class ResumeViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.Destr
         # The existing workflow uses the latest uploaded resume. Application snapshots remain intact.
         serializer.save(jobseeker=seeker)
         Resume.objects.filter(jobseeker=seeker).exclude(pk=serializer.instance.pk).delete()
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        JobSeekerProfile.objects.select_for_update().get(pk=instance.jobseeker_id)
+        instance.delete()
 
     @extend_schema(responses=OpenApiTypes.BINARY)
     @action(detail=True, methods=['get'])
@@ -270,7 +417,7 @@ class ApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
                 from django.db.models import Q
                 q = self.request.query_params['q'][:200]
                 queryset = queryset.filter(Q(job__title__icontains=q) | Q(jobseeker__full_name__icontains=q))
-        return queryset.select_related('job__employer', 'jobseeker').prefetch_related('events', 'notes').order_by('-submitted_at', '-id')
+        return queryset.select_related('job__employer', 'jobseeker__user').prefetch_related('events', 'notes').order_by('-submitted_at', '-id')
 
     @extend_schema(request=ApplySerializer, responses={201: ApplicationSerializer})
     @transaction.atomic
@@ -279,17 +426,21 @@ class ApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         serializer = ApplySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         form = serializer.validated_data
-        job = get_object_or_404(Job.objects.select_for_update(), pk=form['job_id'], is_published=True)
+        job = get_object_or_404(public_jobs(request.user).select_for_update(of=('self',)), pk=form['job_id'])
         if job.cover_letter_required and not form.get('cover_letter'):
             raise ValidationError({'cover_letter': 'A cover letter is required for this role.'})
-        latest = Resume.objects.filter(jobseeker=seeker).order_by('-created_at').first()
-        if not latest:
+        JobSeekerProfile.objects.select_for_update().get(pk=seeker.pk)
+        resume = select_resume(seeker, form.get('resume_id'))
+        if not resume:
             raise ValidationError({'detail': 'Upload your resume before applying.'})
         if JobApplication.objects.filter(job=job, jobseeker=seeker).exists():
             raise ValidationError({'detail': 'You have already applied for this role.'})
-        application = JobApplication.objects.create(job=job, jobseeker=seeker, resume=latest.file, cover_letter=form.get('cover_letter', ''), note=form.get('note', ''))
+        application = JobApplication.objects.create(job=job, jobseeker=seeker, resume=resume.file, cover_letter=form.get('cover_letter', ''), note=form.get('note', ''))
         JobApplicationEvent.objects.create(application=application, status='submitted', note='Application submitted')
-        Notification.objects.create(user=job.employer.user, title=f'New application for {job.title}', message=f'Candidate: {seeker.full_name}', url=f'/dashboard/applications/{application.pk}')
+        Notification.objects.create(
+            user=job.employer.user, title=f'New application for {job.title}'[:200],
+            message=f'Candidate: {seeker.full_name}', url=f'/dashboard/applications/{application.pk}',
+        )
         return Response(ApplicationSerializer(application, context=self.get_serializer_context()).data, status=201)
 
     @extend_schema(request=StatusSerializer, responses=ApplicationSerializer)
@@ -305,6 +456,8 @@ class ApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
         date = values.get('interview_date') if next_status == 'interview' else None
         time = values.get('interview_time') if next_status == 'interview' else None
         if (application.status, application.interview_date, application.interview_time) != (next_status, date, time):
+            if settings.DEMO_MODE and application.events.count() >= DEMO_EVENT_LIMIT:
+                raise ValidationError({'detail': f'The demo supports up to {DEMO_EVENT_LIMIT} application events.'})
             application.status = next_status
             application.interview_date = date
             application.interview_time = time
@@ -314,7 +467,12 @@ class ApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
             if next_status in ('interview', 'rejected'):
                 send_application_status_notification(application, kind=next_status)
             else:
-                Notification.objects.create(user=application.jobseeker.user, title=f'Application updated for {application.job.title}', message='Your application returned to submitted.', url=f'/dashboard/applications/{application.pk}')
+                Notification.objects.create(
+                    user=application.jobseeker.user,
+                    title=f'Application updated for {application.job.title}'[:200],
+                    message='Your application returned to submitted.',
+                    url=f'/dashboard/applications/{application.pk}',
+                )
         return Response(ApplicationSerializer(application, context=self.get_serializer_context()).data)
 
     @extend_schema(request=NoteSerializer, responses=NoteSerializer)
@@ -322,6 +480,8 @@ class ApplicationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, views
     def add_note(self, request, pk=None):
         employer = profile_for(request.user, User.Role.EMPLOYER)
         application = self.get_object()
+        if settings.DEMO_MODE and application.notes.count() >= DEMO_NOTE_LIMIT:
+            raise ValidationError({'detail': f'The demo supports up to {DEMO_NOTE_LIMIT} notes per application.'})
         serializer = NoteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save(application=application, employer=employer)
@@ -350,7 +510,7 @@ class SavedViewSet(viewsets.GenericViewSet):
         seeker = profile_for(request.user, User.Role.JOBSEEKER)
         serializer = SavedSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        job = get_object_or_404(Job, pk=serializer.validated_data['job_id'], is_published=True)
+        job = get_object_or_404(public_jobs(request.user), pk=serializer.validated_data['job_id'])
         SavedJob.objects.get_or_create(job=job, jobseeker=seeker)
         return Response({'is_saved': True}, status=201)
 
@@ -368,7 +528,10 @@ class AlertViewSet(viewsets.ModelViewSet):
         return JobAlert.objects.filter(jobseeker=profile_for(self.request.user, User.Role.JOBSEEKER)).order_by('-created_at', '-id')
 
     def perform_create(self, serializer):
-        alert = serializer.save(jobseeker=profile_for(self.request.user, User.Role.JOBSEEKER))
+        seeker = profile_for(self.request.user, User.Role.JOBSEEKER)
+        if settings.DEMO_MODE and seeker.job_alerts.count() >= DEMO_ALERT_LIMIT:
+            raise ValidationError({'detail': f'The demo supports up to {DEMO_ALERT_LIMIT} alerts.'})
+        alert = serializer.save(jobseeker=seeker)
         process_alert_matches_for_alert(alert)
 
     def perform_update(self, serializer):
@@ -381,7 +544,7 @@ class AlertViewSet(viewsets.ModelViewSet):
         seeker = profile_for(request.user, User.Role.JOBSEEKER)
         queryset = JobAlertMatch.objects.filter(alert__jobseeker=seeker, job__is_published=True).select_related('job__employer').order_by('-created_at', '-id')
         page = self.paginate_queryset(queryset)
-        return self.get_paginated_response(MatchSerializer(page, many=True).data)
+        return self.get_paginated_response(MatchSerializer(page, many=True, context=self.get_serializer_context()).data)
 
     @extend_schema(request=None, responses=OpenApiTypes.OBJECT)
     @action(detail=False, methods=['post'], url_path='read-matches')
@@ -416,6 +579,14 @@ class DashboardViewSet(viewsets.ViewSet):
     serializer_class = ApplicationSerializer
 
     @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=False, url_path='sms-log')
+    def sms_log(self, request):
+        if not settings.DEBUG or settings.DEMO_MODE:
+            raise Http404
+        profile_for(request.user, User.Role.EMPLOYER)
+        return Response({'results': read_employer_sms_log(request.user.pk, request.query_params.get('kind'))})
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
     def list(self, request):
         user = request.user
         if user.role == User.Role.EMPLOYER:
@@ -433,5 +604,5 @@ class DashboardViewSet(viewsets.ViewSet):
             recommended = JobSerializer([item['job'] for item in recommendations[:3]], many=True).data
         counts = {row['status']: row['count'] for row in applications.values('status').annotate(count=Count('id'))}
         metrics.update({'applications': sum(counts.values()), **{key: counts.get(key, 0) for key, _ in JobApplication.STATUS_CHOICES}, 'unread': Notification.objects.filter(user=user, is_read=False).count()})
-        recent = applications.select_related('job__employer', 'jobseeker').prefetch_related('events', 'notes').order_by('-submitted_at')[:6]
+        recent = applications.select_related('job__employer', 'jobseeker__user').prefetch_related('events', 'notes').order_by('-submitted_at')[:10]
         return Response({'metrics': metrics, 'weekly': _last_7_days_application_series(applications), 'recent': ApplicationSerializer(recent, many=True, context={'request': request}).data, 'saved': saved, 'recommended': recommended})

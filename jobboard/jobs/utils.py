@@ -69,6 +69,9 @@ def send_application_status_notification(application, *, kind: str):
     except Exception:
         logger.exception("In-app notification failed: kind=%s app_id=%s", kind, application.id)
 
+    if user.demo_sandbox_id:
+        return
+
     if to_email:
         meta = {
             "kind": kind,
@@ -129,7 +132,9 @@ def process_job_alerts_for_job(job):
     title_desc = f"{job.title} {job.description or ''} {job.required_skills or ''}".lower()
     job_skills = set(_tokenize_csv(job.required_skills))
 
-    alerts = JobAlert.objects.filter(is_enabled=True).select_related("jobseeker", "jobseeker__user")
+    alerts = JobAlert.objects.filter(
+        is_enabled=True, jobseeker__user__demo_sandbox_id=job.employer.user.demo_sandbox_id,
+    ).select_related("jobseeker", "jobseeker__user")
     for alert in alerts:
         if not _job_matches_alert(alert, job, title_desc, job_skills):
             continue
@@ -148,7 +153,9 @@ def process_alert_matches_for_alert(alert, *, limit: int = 250) -> int:
         return 0
 
     created_count = 0
-    qs = Job.objects.filter(is_published=True).select_related("employer", "employer__user").recent()[:limit]
+    qs = Job.objects.filter(
+        is_published=True, employer__user__demo_sandbox_id=alert.jobseeker.user.demo_sandbox_id,
+    ).select_related("employer", "employer__user").recent()[:limit]
     for job in qs:
         title_desc = f"{job.title} {job.description or ''} {job.required_skills or ''}".lower()
         job_skills = set(_tokenize_csv(job.required_skills))
@@ -203,6 +210,9 @@ def _create_alert_match_and_notify(alert, job, job_alert_match_model) -> bool:
             message=f"Matched your alert: {label}",
             url=f"/jobs/{job.id}/",
         )
+        if alert.jobseeker.user.demo_sandbox_id:
+            return True
+
         # Demo email/SMS notifications (logged under logs/)
         try:
             user = alert.jobseeker.user
@@ -230,6 +240,6 @@ def _create_alert_match_and_notify(alert, job, job_alert_match_model) -> bool:
 def create_in_app_notification(user, title: str, message: str = "", url: str = ""):
     try:
         from accounts.models import Notification
-        Notification.objects.create(user=user, title=title, message=message or None, url=url or None)
+        Notification.objects.create(user=user, title=title[:200], message=message or None, url=url or None)
     except Exception:
         logger.exception("Failed to create in-app notification")

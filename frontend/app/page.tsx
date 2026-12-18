@@ -1,5 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { DemoEntry, SiteHeader } from "./site-header";
 import {
   Search,
   MapPin,
@@ -7,8 +10,6 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ArrowRight,
-  Plus,
-  Menu,
   ChevronLeft,
   ChevronRight,
   SearchX,
@@ -23,6 +24,10 @@ const initial = {
   job_type: [] as string[],
   experience_level: [] as string[],
   min_salary: "",
+  max_salary: "",
+  company: "",
+  skills: "",
+  cover_letter_required: "",
   sort: "newest",
   page: "1",
 };
@@ -41,17 +46,45 @@ const groups = [
   ],
 ] as const;
 import { Auth, type AuthPanel } from "./auth";
-type Panel = AuthPanel | "menu" | "filters" | Job | null;
+type Panel = AuthPanel | "filters" | Job | null;
 const message = (error: unknown) =>
   error instanceof Error
     ? error.message
     : "Something went wrong. Please try again.";
-export default function Board() {
+export default function BoardPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="wrap">
+          <p role="status">Loading JobBoard…</p>
+        </main>
+      }
+    >
+      <Board />
+    </Suspense>
+  );
+}
+
+function Board() {
+  const search = useSearchParams();
+  const deepLink = search.get("job");
+  const signInRequested = search.get("signin") === "1";
+  const registration = search.get("register");
+  const [advanced, setAdvanced] = useState(initial);
+  const [skillSuggestions, setSkillSuggestions] = useState<string[]>([]);
   const [session, setSession] = useState<Session>();
   const [issue, setIssue] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [panel, setPanel] = useState<Panel>(null);
+  const [panel, setPanel] = useState<Panel>(
+    registration === "employer"
+      ? "employer"
+      : registration === "candidate"
+        ? "register"
+        : signInRequested
+          ? "login"
+          : null,
+  );
   const [intent, setIntent] = useState<Job | "saved" | null>(null);
   const [saved, setSaved] = useState(false);
   const [filters, setFilters] = useState(initial);
@@ -74,7 +107,50 @@ export default function Board() {
   const key = path + ":" + attempt;
   const result = response?.key === key ? response : null;
   const data = result?.data;
-  const selected = groups.filter(([field]) => filters[field].length).length;
+  const selected =
+    groups.filter(([field]) => filters[field].length).length +
+    [
+      filters.max_salary,
+      filters.company,
+      filters.skills,
+      filters.cover_letter_required,
+    ].filter(Boolean).length;
+
+  useEffect(() => {
+    if (!deepLink || !/^\d+$/.test(deepLink)) return;
+    const controller = new AbortController();
+    api<Job>("jobs/" + deepLink, undefined, undefined, {
+      signal: controller.signal,
+    })
+      .then(setPanel)
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setIssue("This job is no longer available.");
+      });
+    return () => controller.abort();
+  }, [deepLink]);
+
+  useEffect(() => {
+    const prefix = advanced.skills.split(",").at(-1)?.trim() ?? "";
+    if (!prefix) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      api<{ results: string[] }>(
+        "jobs/skills?q=" + encodeURIComponent(prefix),
+        undefined,
+        undefined,
+        { signal: controller.signal },
+      )
+        .then((data) => setSkillSuggestions(data.results))
+        .catch(() => {
+          if (!controller.signal.aborted) setSkillSuggestions([]);
+        });
+    }, 140);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [advanced.skills]);
 
   useEffect(() => {
     let active = true;
@@ -118,6 +194,7 @@ export default function Board() {
   function reset() {
     setForm({ q: "", location: "" });
     setFilters(initial);
+    setAdvanced(initial);
   }
   function navigate(toSaved: boolean) {
     if (toSaved && !user) {
@@ -130,13 +207,13 @@ export default function Board() {
     open(null);
     window.scrollTo(0, 0);
   }
-  async function mutate(task: (csrf: string) => Promise<void>) {
+  async function mutate<T>(task: (csrf: string) => Promise<T>) {
     if (busy) return;
     setBusy(true);
     setIssue("");
     try {
       const current = await api<Session>("auth/session");
-      await task(current.csrf_token);
+      return await task(current.csrf_token);
     } catch (e) {
       setIssue(message(e));
     } finally {
@@ -145,11 +222,7 @@ export default function Board() {
   }
   function signIn(fields: object) {
     mutate(async (csrf) => {
-      const s = await api<Session>(
-        demo ? "auth/demo" : "auth/login",
-        csrf,
-        fields,
-      );
+      const s = await api<Session>("auth/login", csrf, fields);
       setSession(s);
       if (intent === "saved" && s.user?.role === "jobseeker") {
         setSaved(true);
@@ -172,6 +245,11 @@ export default function Board() {
       if (j.is_saved) await api("saved/" + j.id, csrf);
       else await api("saved", csrf, { job_id: j.id });
       setNotice(j.is_saved ? "Removed from saved jobs" : "Job saved");
+      setPanel((current) =>
+        typeof current === "object" && current?.id === j.id
+          ? { ...current, is_saved: !j.is_saved }
+          : current,
+      );
       if (saved) {
         if (data?.results.length === 1 && filters.page !== "1")
           change({ page: String(+filters.page - 1) });
@@ -194,62 +272,6 @@ export default function Board() {
         );
     });
   }
-  const links = (
-    <>
-      <button
-        className={!saved ? "active" : ""}
-        onClick={() => navigate(false)}
-      >
-        Find jobs
-      </button>
-      {!employer && (
-        <button
-          className={saved ? "active" : ""}
-          onClick={() => navigate(true)}
-        >
-          Saved jobs
-        </button>
-      )}
-      {user && !demo && <a href="/jobs/dashboard/">Dashboard</a>}
-    </>
-  );
-  const account = user ? (
-    <button
-      disabled={busy}
-      onClick={() =>
-        mutate(async (csrf) => {
-          await api("auth/logout", csrf, {});
-          setSession(undefined);
-          navigate(false);
-          reload((n) => n + 1);
-          setNotice("Signed out");
-        })
-      }
-    >
-      Sign out
-    </button>
-  ) : (
-    <button onClick={() => open("login")}>Sign in</button>
-  );
-  const postLabel = (
-    <>
-      <Plus size={17} />
-      Post a job
-    </>
-  );
-  const post =
-    session &&
-    !demo &&
-    (!user || employer) &&
-    (user ? (
-      <a className="button dark" href="/jobs/create/">
-        {postLabel}
-      </a>
-    ) : (
-      <button className="button dark" onClick={() => open("employer")}>
-        {postLabel}
-      </button>
-    ));
   const controls = (
     <div className="controls">
       <div className="row">
@@ -259,13 +281,11 @@ export default function Board() {
         </h2>
         <button
           className="link"
-          onClick={() =>
-            change({
-              job_type: [] as string[],
-              experience_level: [] as string[],
-              min_salary: "",
-            })
-          }
+          onClick={() => {
+            const values = { ...initial, ...form };
+            setFilters(values);
+            setAdvanced(values);
+          }}
         >
           Reset
         </button>
@@ -298,40 +318,121 @@ export default function Board() {
           ))}
         </fieldset>
       ))}
+      <fieldset className="advanced">
+        <legend>More filters</legend>
+        <label>
+          Company
+          <input
+            value={advanced.company}
+            maxLength={100}
+            onChange={(e) =>
+              setAdvanced({ ...advanced, company: e.target.value })
+            }
+          />
+        </label>
+        <label>
+          Skills
+          <input
+            value={advanced.skills}
+            maxLength={200}
+            onChange={(e) =>
+              setAdvanced({ ...advanced, skills: e.target.value })
+            }
+          />
+        </label>
+        {advanced.skills.trim() && skillSuggestions.length > 0 && (
+          <div className="skill-suggestions" aria-label="Skill suggestions">
+            {skillSuggestions.slice(0, 5).map((skill) => (
+              <button
+                key={skill}
+                className="link"
+                onClick={() =>
+                  setAdvanced({
+                    ...advanced,
+                    skills: [
+                      ...advanced.skills
+                        .split(",")
+                        .slice(0, -1)
+                        .map((s) => s.trim()),
+                      skill,
+                      "",
+                    ].join(", "),
+                  })
+                }
+              >
+                {skill}
+              </button>
+            ))}
+          </div>
+        )}
+        <label>
+          Maximum salary
+          <input
+            type="number"
+            min={0}
+            step={1000}
+            value={advanced.max_salary}
+            onChange={(e) =>
+              setAdvanced({ ...advanced, max_salary: e.target.value })
+            }
+          />
+        </label>
+        <label>
+          Cover letter
+          <select
+            value={advanced.cover_letter_required}
+            onChange={(e) =>
+              setAdvanced({
+                ...advanced,
+                cover_letter_required: e.target.value,
+              })
+            }
+          >
+            <option value="">Any</option>
+            <option value="true">Required</option>
+            <option value="false">Optional</option>
+          </select>
+        </label>
+        <button className="link" onClick={applyAdvanced}>
+          Apply filters
+        </button>
+      </fieldset>
     </div>
   );
+  function applyAdvanced() {
+    change({
+      company: advanced.company,
+      skills: advanced.skills,
+      max_salary: advanced.max_salary,
+      cover_letter_required: advanced.cover_letter_required,
+    });
+    if (panel === "filters") open(null);
+  }
   const error = issue && <p role="alert">{issue}</p>;
   return (
     <>
-      <header>
-        <div className="wrap">
-          <button onClick={() => navigate(false)} className="brand">
-            <svg
-              width="30"
-              height="30"
-              viewBox="0 0 36 36"
-              aria-hidden
-              fill="currentColor"
-            >
-              <path d="M1 33V20l9-5v18zm12 0V13l9-5v25zm12 0V6l9-5v32z" />
-            </svg>
-            JobBoard
-          </button>
-          <nav>{links}</nav>
-          <div className="actions">
-            {account}
-            {post}
-          </div>
-          <button
-            className="mobile"
-            aria-label="Menu"
-            onClick={() => open("menu")}
-          >
-            <Menu />
-          </button>
+      <SiteHeader
+        session={session}
+        onSession={(next) => {
+          setSession(next);
+          navigate(false);
+          reload((n) => n + 1);
+          setNotice("Signed out");
+        }}
+        onSignIn={() => open("login")}
+        onRegisterEmployer={() => open("employer")}
+        onFind={() => navigate(false)}
+        onSaved={() => navigate(true)}
+        saved={saved}
+      />
+      {demo && user && (
+        <div className="demo-message">
+          <p className="wrap">
+            Your private demo is active. Only enter fictional details.
+          </p>
         </div>
-      </header>
-      <main>
+      )}
+      <main id="main-content">
         {!saved && (
           <section className="hero">
             <div className="wrap">
@@ -374,6 +475,7 @@ export default function Board() {
                 </label>
                 <button className="button">Search jobs</button>
               </form>
+              {demo && !user && <DemoEntry />}
             </div>
           </section>
         )}
@@ -462,7 +564,7 @@ export default function Board() {
                       </h3>
                       <div className="company">{j.company}</div>
                     </div>
-                    {session && !employer && !demo && (
+                    {session && !employer && (!demo || user) && (
                       <button
                         className="bookmark"
                         disabled={busy}
@@ -521,17 +623,10 @@ export default function Board() {
           key={typeof panel === "string" ? panel : panel.id}
           close={() => open(null)}
         >
-          {panel === "menu" ? (
-            <div className="menu">
-              <h2 id="modal-heading">Menu</h2>
-              {links}
-              {account}
-              {post}
-            </div>
-          ) : panel === "filters" ? (
+          {panel === "filters" ? (
             <>
               {controls}
-              <button className="button" onClick={() => open(null)}>
+              <button className="button" onClick={applyAdvanced}>
                 Show jobs
               </button>
             </>
@@ -539,6 +634,29 @@ export default function Board() {
             <Auth
               panel={panel}
               demo={demo}
+              sms={session?.sms_simulation}
+              sendSms={(values) =>
+                mutate(async (csrf) => {
+                  const result = await api<{ detail: string }>(
+                    "auth/sms-send",
+                    csrf,
+                    values,
+                  );
+                  return result.detail;
+                })
+              }
+              activateSms={(values) =>
+                mutate(async (csrf) => {
+                  const next = await api<Session>(
+                    "auth/sms-activate",
+                    csrf,
+                    values,
+                  );
+                  setSession(next);
+                  open(null);
+                  reload((n) => n + 1);
+                })
+              }
               busy={busy}
               signIn={signIn}
               open={open}
@@ -573,20 +691,17 @@ export default function Board() {
                 </>
               )}
               {panel.cover_letter_required && <p>Cover letter required</p>}
-              {!demo && !employer && user && (
+              {!employer && user && (
                 <button
                   className="link"
                   disabled={busy}
-                  onClick={() => {
-                    toggle(panel);
-                    open(null);
-                  }}
+                  onClick={() => toggle(panel)}
                 >
                   {panel.is_saved ? "Remove from saved jobs" : "Save job"}
                 </button>
               )}
-              {demo ? (
-                <p>Applications are disabled in this read-only demo.</p>
+              {demo && !user ? (
+                <DemoEntry />
               ) : !user ? (
                 <button
                   className="button"
@@ -599,15 +714,19 @@ export default function Board() {
                 </button>
               ) : (
                 !employer && (
-                  <a className="button" href={"/jobs/apply/" + panel.id + "/"}>
+                  <Link
+                    className="button"
+                    href={"/candidate?apply=" + panel.id}
+                  >
                     Apply now
                     <ArrowRight size={18} />
-                  </a>
+                  </Link>
                 )
               )}
             </>
           )}
           {error}
+          {notice && <p role="status">{notice}</p>}
         </Modal>
       )}
       {notice && !panel && (

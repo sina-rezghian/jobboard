@@ -1,3 +1,0 @@
-Resume for Demo Seeker 7
-Education: BEng Software Engineering
-Skills: aws, figma, git, java, javascript

@@ -1,3 +1,0 @@
-Resume for Demo Seeker 3
-Education: MSc Data Science
-Skills: rest, sql, typescript

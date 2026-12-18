@@ -1,24 +1,51 @@
 # JobBoard
 
-JobBoard connects candidates and employers through UK job search, applications and interviews. The frontend migration is incremental. Both interfaces share Django sessions and PostgreSQL data.
+JobBoard connects candidates and employers through a UK job board, resume management, applications and interviews. The Next.js workspaces share a Django REST API and a PostgreSQL database.
 
-| Component | Responsibilities |
+[Public portfolio demo](https://jobboard-portfolio-demo.vercel.app/) · [Development PR](https://github.com/sina-rezghian/jobboard/pull/2) · [Feature parity inventory](docs/feature-parity.md) · [Deployment guide](docs/deployment.md)
+
+## Explore the demo
+
+Choose **Explore as Employer** to publish a fictional vacancy. Use **Switch to Candidate** in the header to find and save that vacancy, create a sample resume and apply. Switch back to review the application and schedule an interview. Return to the candidate workspace to see the status, timeline and notification. On smaller screens the switch is in **Menu**.
+
+Your visitor session owns a temporary workspace. Changes persist across page refreshes and role switches until expiry. **Reset demo** replaces that workspace with fresh fictional data. Use fictional details in forms. Sample documents are generated within the app, and demo identities receive simulated verification and workflow notifications.
+
+## Features
+
+| Candidate | Employer |
 | --- | --- |
-| `frontend/` | Next.js 16 App Router, React 19 and TypeScript. Search, job details, filters, sorting, pagination, bookmarks, sign-in, candidate and employer registration, and email verification. |
-| `jobboard/api/` | Django REST Framework endpoints under `/api/v1/`. Browse the schema at `/api/v1/docs/`. |
-| `jobboard/accounts/` | Role-based access, profiles, activation, sessions and notifications. |
-| `jobboard/jobs/` | Listings, application tracking, recommendations, alerts, hiring decisions and interviews. |
-| `jobboard/resumes/` | Private PDF uploads and permission-checked downloads. |
+| Account registration and verification, profile and password management | Company registration and verification, profile and password management |
+| Search, salary and experience filters, sorting, bookmarks and recommendations | Dashboard with activity, draft vacancies, publishing and editing |
+| PDF resume management, cover letters, applications and history | Applicants filtered by vacancy or status, candidate profiles and authorized resumes |
+| Interview details, timeline, job alerts and notification inbox | Evaluation notes, interview scheduling, status changes, rejection and notifications |
 
-Application forms, resume uploads, vacancy publishing and dashboards still use Django templates. Next.js proxies those routes and their static assets so a signed-in user can continue without another login. A candidate without a resume goes to the upload form before applying. Uploading a PDF replaces the previous resume. The Django admin remains on the backend host.
+## Screenshots
 
-## Local development
+| Job search | Candidate workspace | Employer workspace |
+| --- | --- | --- |
+| ![Job search with filters and listings](docs/screenshots/jobs.webp) | ![Candidate dashboard with application activity](docs/screenshots/candidate.webp) | ![Employer dashboard with hiring activity](docs/screenshots/employer.webp) |
 
-Use Python 3.11+, PostgreSQL 16 or 17, Node.js 22 or 24, and npm. Run the two services in separate terminals. The examples assume a local PostgreSQL role and database named `jobboard`. The role needs permission to create a temporary database for tests. Alternatively run `docker compose up -d db` from the repository root and use port 55432 with the local credentials configured in Compose.
+## Architecture
 
-### Django
+```mermaid
+flowchart LR
+    Browser --> Next["Next.js and React workspaces"]
+    Next -->|Same-origin API proxy| Django["Django REST Framework"]
+    Django -->|Sessions, profiles, jobs and recruitment records| PG[(PostgreSQL / Neon)]
+    Django -->|Private files on real-user deployment| Storage[(Object storage)]
+    Django -->|Synthetic PDFs in demo mode| Samples["Generated sample documents"]
+    Django -->|Account and workflow messages| Delivery["Email and simulated SMS"]
+```
 
-From the repository root, set `DB_PASSWORD` through your shell or a private environment file when password authentication is required. Django reads exported variables. Keep the same private development `DJANGO_SECRET_KEY` between restarts to preserve sessions and verification links. Debug mode otherwise creates a new key at startup.
+- **Frontend** Next.js 16 App Router, React 19, TypeScript, CSS, Inter and Lucide. Interaction design follows Emil Kowalski’s guidance for responsive feedback and restrained motion.
+- **Backend** Django 5.2, Django REST Framework and PostgreSQL. Django Admin stays on the backend host. The API schema is available at `/api/v1/schema/` and Swagger UI at `/api/v1/docs/`.
+- **Data** Users link to candidate or employer profiles. Vacancies belong to an employer. Applications join a published vacancy and a candidate, with events, private evaluation notes and a resume snapshot. Alerts, matches, saved jobs and notifications belong to the relevant profile. Database constraints protect duplicate applications and bookmarks.
+- **Public sandbox** Django binds the sandbox to an authenticated session and gives it two fictional personas. Querysets limit demo reads and writes to the sandbox and existing role and ownership rules. Expiry, reset, database-backed capacity checks and cleanup limit retained data. Uploaded files and external delivery are disabled for the public sandbox. Sample PDFs are requested through the same permission-checked download flows.
+- **Real-user deployment** Django sessions and CSRF tokens secure requests. PDF uploads have type and size validation, private object keys and permission-checked downloads. Configure separate credentials, a separate database, private storage and real activation email. The cloud uses HTTPS and secure cookies when debug mode is off.
+
+## Local setup
+
+Use Python 3.11+, PostgreSQL 16 or 17, Node.js 22 or 24, and npm. The example uses a database and role named `jobboard`. For the repository’s Compose service run `docker compose up -d db` and use port 55432 with the local password declared in Compose.
 
 ```bash
 cd jobboard
@@ -32,9 +59,9 @@ python manage.py migrate
 python manage.py runserver 127.0.0.1:8000
 ```
 
-On an **isolated local database**, run `python manage.py seed_demo_data --showcase` for 30 synthetic vacancies across six employers. This optional command sets predictable demo passwords, prints credentials and may reset matching demo users. Never run it against real accounts. Registration emails print to the Django console in development. Open the link and confirm verification before signing in.
+Supply `DB_PASSWORD` in your shell if the role requires it. A stable local `DJANGO_SECRET_KEY` preserves sessions and verification links across server restarts. In local development, email verification links print to the Django console.
 
-### Next.js
+In a second terminal at the repository root, run:
 
 ```bash
 cd frontend
@@ -42,13 +69,13 @@ npm ci
 npm run dev
 ```
 
-Open [JobBoard](http://localhost:3000). Set `DJANGO_ORIGIN` in `frontend/.env.local` only if Django runs somewhere other than `http://127.0.0.1:8000`. Use a bare origin without a trailing slash. The browser uses same-origin requests. Session mutations fetch a CSRF token from `auth/session/` and send it in the request header.
+Open [the local app](http://localhost:3000/). If the API listens on a different port, set a bare `DJANGO_ORIGIN` in `frontend/.env.local` and restart Next.js.
 
-The API accepts repeated `job_type` and `experience_level` values. Choices within each group match any selected value. Groups combine with the keyword, location and salary filters. Omitting `cover_letter_required` includes both options.
+For a **separate local demo database**, set `DEMO_MODE=1` before starting Django. Each new demo session generates its own sample records. For normal-mode tests that require several pages of public jobs, run `python manage.py seed_demo_data --showcase` on an isolated local database. That command creates predictable test accounts and may reset passwords for matching demo users.
 
-## Verification
+## Run checks
 
-Run the following from `jobboard/` with the virtual environment active and the development database configured.
+In the Django directory with the virtual environment and PostgreSQL settings active:
 
 ```bash
 python manage.py check
@@ -56,7 +83,7 @@ python manage.py makemigrations --check --dry-run
 python manage.py test
 ```
 
-From `frontend/`, stop the dev server before checking the production build.
+The PostgreSQL role needs permission to create a temporary test database. Run these commands in `frontend/`:
 
 ```bash
 npm run lint
@@ -65,14 +92,19 @@ npm run build
 npm start
 ```
 
-In another terminal under `frontend/`, run `npx playwright install chromium` or set `CHROMIUM_PATH` to an installed Chromium executable. Run `npm run test:e2e` with Django and Next.js running and the showcase dataset loaded. The tests cover desktop, tablet and phone layouts, reduced motion, search, empty results, retry, sorting and pagination.
+Install Chromium with `npx playwright install chromium` or set `CHROMIUM_PATH` to an installed executable. Run browser tests against the live local services:
 
-Two additional browser tests require dedicated local accounts. Set `E2E_USERNAME` for an active candidate with no saved jobs, resume or applications, `E2E_EMPLOYER` for an active employer, and `E2E_PASSWORD` for their shared test-only password. Missing credentials skip the corresponding test. The candidate test adds and removes a bookmark. Use an isolated test database.
+```bash
+npm run test:e2e -- tests/board.spec.ts
+E2E_DEMO=1 npm run test:e2e -- tests/demo.spec.ts
+```
 
-## Vercel and production
+The standard suite expects the showcase fixtures. Its authenticated checks use a dedicated candidate without a resume or saved jobs, a dedicated employer, and a shared test-only password supplied via `E2E_USERNAME`, `E2E_EMPLOYER` and `E2E_PASSWORD`. The demo suite provisions its own temporary workspace. For checks against a deployment, set `E2E_BASE_URL` to that frontend origin. The production branch workflow runs the scenario after both Vercel projects report their deployments.
 
-1. Deploy Django separately behind HTTPS. Configure the backend with `DJANGO_DEBUG=0`, a persistent `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, a TLS-capable PostgreSQL `DATABASE_URL`, and private object storage using `AWS_STORAGE_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_S3_REGION_NAME`. Restrict access to uploaded files. Configure a real email backend and sender for activation. The production default discards mail.
-2. Run `python manage.py migrate`, `python manage.py createcachetable`, `python manage.py collectstatic --noinput` and `python manage.py check --deploy`. Serve `jobboard.wsgi:application` with Gunicorn behind a trusted proxy that sets the HTTPS forwarding header.
-3. Set the Vercel project root to `frontend`, select Next.js, and set `DJANGO_ORIGIN` to the public HTTPS backend origin before building. Redeploy after changing it. Keep database, storage, email and Django secrets exclusively on the backend.
-4. Set Django's `FRONTEND_URL` to the canonical frontend origin and `CSRF_TRUSTED_ORIGINS` to the comma-separated list of trusted frontend origins. Include only approved hosts. Verify registration, cookies, bookmarks, form submissions and private file handling against each deployment.
-5. For a separate read-only portfolio deployment, use synthetic data and `DEMO_MODE=1`. The backend restricts writes and disables Django template routes in this mode. Keep demo access disabled for real users.
+## Deploy
+
+The portfolio uses the `portfolio-demo` branch and two Vercel projects backed by a dedicated Neon database. See the [deployment guide](docs/deployment.md) for branch, migration, environment variable and verification steps. Django needs a stable secret key, exact allowed hosts and CSRF origins, and a TLS connection to PostgreSQL. Real-user deployments also need private object storage and a real email provider.
+
+## Contributors
+
+See the [repository contributors](https://github.com/sina-rezghian/jobboard/graphs/contributors) for attribution across the original Django project and the Next.js migration.

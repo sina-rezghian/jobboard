@@ -1,7 +1,11 @@
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404
+
+from .sample_pdf import SAMPLE_RESUME_NAME, sample_resume_pdf
 
 
 def validate_resume(file):
@@ -22,7 +26,8 @@ def download_resume(file):
     if not file:
         raise Http404
     try:
-        response = FileResponse(file.open('rb'), as_attachment=True, filename=f'resume{Path(file.name).suffix}', content_type='application/octet-stream')
+        content = BytesIO(sample_resume_pdf()) if settings.DEMO_MODE and file.name == SAMPLE_RESUME_NAME else file.open("rb")
+        response = FileResponse(content, as_attachment=True, filename=f"resume{Path(file.name).suffix}", content_type="application/octet-stream")
     except (FileNotFoundError, OSError):
         raise Http404
     response['Cache-Control'] = 'private, no-store'

@@ -1,7 +1,5 @@
 import logging
 from datetime import date as date_cls, timedelta, time as time_cls
-from pathlib import Path
-import json
 import re
 from collections import Counter
 
@@ -119,18 +117,22 @@ def _ensure_jobseeker_profile(user):
     )
 
 
-def _popular_skill_suggestions(limit=12):
+def _popular_skill_suggestions(limit=12, *, jobs=None):
     counter = Counter()
+    scoped = jobs is not None
+    if jobs is None:
+        jobs = Job.objects.filter(employer__user__demo_sandbox__isnull=True)
     required_skills_values = (
-        Job.objects.exclude(required_skills__isnull=True)
+        jobs.exclude(required_skills__isnull=True)
         .exclude(required_skills__exact="")
         .values_list("required_skills", flat=True)[:500]
     )
     for raw in required_skills_values:
         for token in _extract_skill_tokens(raw):
             counter[token] += 1
-    seeker_skills_values = (
-        JobSeekerProfile.objects.exclude(skills__isnull=True)
+    # Scoped requests never derive public suggestions from private profiles.
+    seeker_skills_values = () if scoped else (
+        JobSeekerProfile.objects.filter(user__demo_sandbox__isnull=True).exclude(skills__isnull=True)
         .exclude(skills__exact="")
         .values_list("skills", flat=True)[:500]
     )
@@ -140,9 +142,9 @@ def _popular_skill_suggestions(limit=12):
     return [token for token, _ in counter.most_common(limit)]
 
 
-def _skill_suggestions_by_prefix(prefix: str, *, limit: int = 12) -> list[str]:
+def _skill_suggestions_by_prefix(prefix: str, *, limit: int = 12, jobs=None, preferred=()) -> list[str]:
     prefix_norm = (prefix or "").strip().lower()
-    pool = _popular_skill_suggestions(limit=120)
+    pool = list(dict.fromkeys([*preferred, *_popular_skill_suggestions(limit=120, jobs=jobs)]))
     if not prefix_norm:
         return pool[:limit]
     starts = [s for s in pool if s.startswith(prefix_norm)]
@@ -175,7 +177,7 @@ def _search_skill_suggestions(request, limit=12):
     return suggestions[:limit]
 
 
-def _apply_skill_suggestions(job, seeker_profile, latest_resume, limit=10):
+def _apply_skill_suggestions(job, seeker_profile, latest_resume, limit=10, *, jobs=None):
     ordered = []
     seen = set()
 
@@ -208,7 +210,7 @@ def _apply_skill_suggestions(job, seeker_profile, latest_resume, limit=10):
         if len(ordered) >= limit:
             return ordered
 
-    for token in _popular_skill_suggestions(limit=limit * 2):
+    for token in _popular_skill_suggestions(limit=limit * 2, jobs=jobs):
         if token not in seen:
             ordered.append(token)
             seen.add(token)
@@ -296,7 +298,7 @@ def employer_jobs(request):
 
 @employer_required
 def edit_job(request, job_id):
-    job = get_object_or_404(Job, id=job_id)
+    job = get_object_or_404(Job, id=job_id, employer__user__demo_sandbox__isnull=True)
 
     try:
         employer_profile = EmployerProfile.objects.get(user=request.user)
@@ -358,7 +360,7 @@ def job_list(request):
     if experience_level and experience_level not in valid_experience_levels:
         experience_level = ""
 
-    qs = Job.objects.filter(is_published=True).select_related("employer").search(
+    qs = Job.objects.filter(is_published=True, employer__user__demo_sandbox__isnull=True).select_related("employer").search(
         q=q,
         min_salary=min_salary,
         max_salary=max_salary,
@@ -428,7 +430,7 @@ def skill_suggestions_api(request):
 
 
 def job_detail(request, job_id):
-    job = get_object_or_404(Job, id=job_id, is_published=True)
+    job = get_object_or_404(Job, id=job_id, is_published=True, employer__user__demo_sandbox__isnull=True)
     is_saved = False
     if request.user.is_authenticated and getattr(request.user, "role", "") == "jobseeker":
         seeker_profile = JobSeekerProfile.objects.filter(user=request.user).first()
@@ -442,7 +444,7 @@ def job_detail(request, job_id):
 # -----------------------------
 @jobseeker_required
 def apply_job(request, job_id):
-    job = get_object_or_404(Job, id=job_id, is_published=True)
+    job = get_object_or_404(Job, id=job_id, is_published=True, employer__user__demo_sandbox__isnull=True)
 
     seeker_profile = _ensure_jobseeker_profile(request.user)
     if not seeker_profile:
@@ -642,62 +644,12 @@ def employer_sms_log(request):
         messages.error(request, "Access denied.")
         return redirect("home")
 
-    log_path = getattr(settings, "SMS_DEMO_LOG", None)
-    entries = []
-
-
-    base_dir = None
-    if log_path:
-        base_dir = Path(str(log_path)).parent
-    else:
-        base_dir = Path(getattr(settings, "LOG_DIR", "."))
-
-    employer_file = base_dir / "sms" / f"employer_{request.user.id}.jsonl"
-    if employer_file.exists():
-        for raw in employer_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-            line = raw.strip()
-            if not line:
-                continue
-            if line.startswith("{"):
-                try:
-                    obj = json.loads(line)
-                    entries.append(obj)
-                except Exception:
-                    continue
-
-        return render(request, "jobs/employer_sms_log.html", {"entries": entries})
-
-    if log_path:
-        p = Path(str(log_path))
-        if p.exists():
-            for raw in p.read_text(encoding="utf-8", errors="ignore").splitlines():
-                line = raw.strip()
-                if not line:
-                    continue
-                if line.startswith("{"):
-                    try:
-                        obj = json.loads(line)
-                    except Exception:
-                        continue
-                    meta = obj.get("meta") or {}
-                    if meta.get("employer_user_id") == request.user.id:
-                        entries.append(obj)
-                else:
-                    continue
-
+    from jobboard.sms_demo import read_employer_sms_log
 
     kind = request.GET.get("kind")
-    if kind in {"interview", "rejected"}:
-        entries = [e for e in entries if (e.get("meta") or {}).get("kind") == kind]
+    entries = read_employer_sms_log(request.user.pk, kind)
+    return render(request, "jobs/employer_sms_log.html", {"entries": entries, "kind": kind})
 
-
-    entries = list(reversed(entries))
-
-    return render(
-        request,
-        "jobs/employer_sms_log.html",
-        {"entries": entries, "kind": kind},
-    )
 
 @login_required
 def application_detail(request, application_id):
@@ -744,7 +696,7 @@ def application_detail(request, application_id):
 
 @employer_required
 def view_applications(request, job_id):
-    job = get_object_or_404(Job, id=job_id)
+    job = get_object_or_404(Job, id=job_id, employer__user__demo_sandbox__isnull=True)
 
     try:
         employer_profile = EmployerProfile.objects.get(user=request.user)
@@ -873,8 +825,11 @@ def recommend_for_profile(seeker_profile):
         getattr(latest_resume, "education", None),
     )
 
+    published_jobs = Job.objects.filter(
+        is_published=True, employer__user__demo_sandbox_id=seeker_profile.user.demo_sandbox_id,
+    ).select_related("employer").recent()
     scored = []
-    for job in Job.objects.filter(is_published=True).select_related("employer").recent()[:300]:
+    for job in published_jobs[:300]:
         job_skills = set(job.skills_list())
         hay = f"{job.title} {job.description or ''} {job.required_skills or ''} {job.location or ''}".lower()
 
@@ -913,7 +868,7 @@ def recommend_for_profile(seeker_profile):
         used_fallback = True
         recommendations = [
             {"job": job, "score": 0, "overlap": 0, "overlap_terms": []}
-            for job in Job.objects.filter(is_published=True).select_related("employer").recent()[:12]
+            for job in published_jobs[:12]
         ]
 
     return recommendations, used_fallback
@@ -949,7 +904,7 @@ def toggle_saved_job(request, job_id: int):
         messages.error(request, "Only job seekers can save jobs.")
         return redirect("home")
 
-    job = get_object_or_404(Job, id=job_id)
+    job = get_object_or_404(Job, id=job_id, employer__user__demo_sandbox__isnull=True)
     obj, created = SavedJob.objects.get_or_create(job=job, jobseeker=seeker)
     if not created:
         obj.delete()
@@ -1062,9 +1017,11 @@ def dashboard(request):
 # Public landing page
 # -----------------------------
 def home_public(request):
-    recent_jobs = Job.objects.filter(is_published=True).select_related("employer").order_by("-created_at")[:12]
+    published_jobs = Job.objects.filter(is_published=True, employer__user__demo_sandbox__isnull=True)
+    employers = EmployerProfile.objects.filter(user__demo_sandbox__isnull=True)
+    recent_jobs = published_jobs.select_related("employer").order_by("-created_at")[:12]
     featured_companies = (
-        EmployerProfile.objects.annotate(jobs_count=Count("jobs"))
+        employers.annotate(jobs_count=Count("jobs"))
         .order_by("-jobs_count", "company_name")[:8]
     )
     show_applications_stat = False
@@ -1080,8 +1037,8 @@ def home_public(request):
                 pass
 
     stats = {
-        "jobs": Job.objects.filter(is_published=True).count(),
-        "companies": EmployerProfile.objects.count(),
+        "jobs": published_jobs.count(),
+        "companies": employers.count(),
         "applications": applications_count,
         "show_applications": show_applications_stat,
     }
