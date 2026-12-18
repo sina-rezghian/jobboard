@@ -25,6 +25,9 @@ ALLOWED_HOSTS = (
     else _default_allowed_hosts
 )
 
+if DEMO_MODE and os.getenv("VERCEL"):
+    ALLOWED_HOSTS += [os.environ[k] for k in ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL") if os.getenv(k)]
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
