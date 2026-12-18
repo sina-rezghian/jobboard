@@ -1,0 +1,27 @@
+[project]
+name = "jobboard-portfolio"
+version = "1.0.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "Django>=5.2,<6.0",
+  "psycopg[binary]>=3.2,<4",
+  "djangorestframework>=3.16,<4",
+  "drf-spectacular>=0.28,<1",
+  "dj-database-url>=2.3,<4",
+  "whitenoise>=6.9,<7",
+  "django-storages[s3]>=1.14,<2",
+  "gunicorn>=23,<24",
+]
+
+[tool.vercel.scripts]
+build = """
+set -eu
+if [ "${DEMO_MODE:-}" != "1" ] || [ "${DJANGO_DEBUG:-}" != "0" ]; then
+  echo 'The portfolio backend requires DEMO_MODE=1 and DJANGO_DEBUG=0'
+  exit 1
+fi
+if [ "${VERCEL_ENV:-}" = "production" ] || [ "${PORTFOLIO_MIGRATE_PREVIEW:-}" = "1" ]; then
+  python manage.py prepare_portfolio
+fi
+python manage.py collectstatic --noinput
+"""

@@ -1,0 +1,433 @@
+.candidate-shell {
+  width: min(1120px, calc(100% - 40px));
+  margin-inline: auto;
+  padding-block: 34px 72px;
+}
+.candidate-intro {
+  margin-block-end: 26px;
+}
+.candidate-intro h1 {
+  font-size: clamp(31px, 4vw, 44px);
+  max-width: none;
+  letter-spacing: -0.05em;
+}
+.candidate-intro p {
+  margin-top: 8px;
+  color: var(--quiet);
+}
+.candidate-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 225px) minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.candidate-nav {
+  height: auto;
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding: 8px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.candidate-nav a {
+  justify-content: flex-start;
+  border-radius: 8px;
+  padding: 9px 11px;
+  gap: 10px;
+  color: var(--quiet);
+}
+.candidate-nav [aria-current="page"] {
+  color: #4731b8;
+  background: #eeebff;
+}
+.candidate-nav svg {
+  flex: 0 0 auto;
+}
+.candidate-content {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+.candidate-shell h2 {
+  font-size: 19px;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+.candidate-shell h3 {
+  font-size: 16px;
+}
+.candidate-card,
+.candidate-metric {
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 1px 3px #20172b06;
+  overflow-wrap: anywhere;
+}
+.candidate-card > p {
+  margin-block: 8px 11px;
+  color: var(--quiet);
+}
+.candidate-card > .button {
+  width: fit-content;
+}
+.candidate-loading {
+  color: var(--quiet);
+}
+.candidate-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  row-gap: 5px;
+  margin-block-end: 10px;
+}
+.candidate-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+}
+.candidate-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  justify-content: start;
+  gap: 6px;
+  min-height: 94px;
+  padding: 15px;
+}
+.candidate-metric span {
+  color: var(--quiet);
+}
+.candidate-metric strong {
+  color: var(--ink);
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}
+.candidate-list,
+.candidate-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.candidate-list > li + li {
+  border-top: 1px solid var(--line);
+}
+.candidate-item,
+.candidate-job {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 0;
+}
+.candidate-item > svg {
+  color: var(--brand);
+  flex: 0 0 auto;
+}
+.candidate-job .mark {
+  flex: 0 0 auto;
+}
+.candidate-item-main {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.candidate-item-main > p,
+.candidate-item-main > time {
+  color: var(--quiet);
+}
+.candidate-job .meta {
+  margin-top: 5px;
+}
+.candidate-shell time {
+  position: static;
+  color: var(--quiet);
+  font-size: 13px;
+}
+.candidate-empty {
+  color: var(--quiet);
+  padding-block: 13px;
+}
+.candidate-empty h3 {
+  margin: 0 0 6px;
+  color: var(--ink);
+}
+.candidate-empty .button {
+  margin-top: 10px;
+  width: fit-content;
+}
+.candidate-empty p,
+.candidate-prewrap {
+  white-space: pre-wrap;
+}
+.candidate-inline-link {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 36px;
+  color: #4d34c7;
+  text-align: start;
+}
+.candidate-item-main > .candidate-inline-link {
+  justify-content: flex-start;
+  font-weight: 650;
+  min-height: 28px;
+}
+.candidate-status {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  border-radius: 99px;
+  padding: 4px 10px;
+  color: #49466a;
+  background: #f0eef6;
+  font-size: 12px;
+  font-weight: 650;
+}
+.candidate-status.status-interview {
+  color: #213f85;
+  background: #e9efff;
+}
+.candidate-status.status-rejected {
+  color: #853941;
+  background: #fae9ec;
+}
+.candidate-form,
+.candidate-inline-controls {
+  display: grid;
+  gap: 14px;
+  align-items: end;
+  margin-block: 10px 0;
+}
+.candidate-form {
+  justify-items: start;
+}
+.candidate-form > label,
+.candidate-inline-controls > label {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  font-weight: 550;
+}
+.candidate-form input:not([type="checkbox"]),
+.candidate-form textarea,
+.candidate-form select,
+.candidate-inline-controls input,
+.candidate-inline-controls select {
+  display: block;
+  width: 100%;
+  border: 1px solid #cbcbd8;
+  border-radius: 8px;
+  min-height: 42px;
+  padding: 8px 10px;
+  font: inherit;
+  font-weight: 400;
+  font-size: 16px;
+  color: var(--ink);
+  background: #fff;
+}
+.candidate-form textarea {
+  resize: vertical;
+}
+.candidate-form input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand);
+}
+.candidate-form .candidate-checkbox {
+  display: flex;
+  width: auto;
+  gap: 9px;
+}
+.candidate-form-grid,
+.candidate-inline-controls {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.candidate-form-grid label {
+  display: grid;
+  gap: 6px;
+}
+.candidate-inline-controls {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) max-content;
+}
+.candidate-form > p,
+.candidate-confirm > p {
+  color: var(--quiet);
+}
+.candidate-form .button {
+  width: fit-content;
+}
+.candidate-secondary,
+.candidate-text-button {
+  min-height: 42px;
+  width: fit-content;
+  padding: 6px 12px;
+  border: 1px solid #d5d4df;
+  border-radius: 8px;
+  color: var(--ink);
+  background: #fff;
+  text-align: center;
+}
+.candidate-text-button {
+  color: #4d34c7;
+  border-color: transparent;
+  padding-inline: 5px;
+}
+.candidate-danger {
+  color: #8d293a;
+}
+.candidate-confirm {
+  padding: 10px;
+  background: #fff4f5;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+.candidate-confirm > p {
+  margin-bottom: 8px;
+}
+.candidate-inline-form {
+  margin-block-end: 16px;
+}
+.candidate-buttons,
+.candidate-page-controls,
+.candidate-file,
+.candidate-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.candidate-confirm {
+  justify-content: start;
+}
+.candidate-file {
+  gap: 9px;
+}
+.candidate-page-controls {
+  justify-content: space-between;
+  margin-block-start: 14px;
+}
+.candidate-timeline li {
+  position: relative;
+  padding: 2px 0 16px 21px;
+  border-inline-start: 1px solid var(--line);
+  margin-inline-start: 5px;
+}
+.candidate-timeline li:last-child {
+  padding-bottom: 0;
+}
+.candidate-timeline time {
+  display: block;
+}
+.candidate-timeline-marker {
+  position: absolute;
+  inset-inline-start: -5px;
+  inset-block-start: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+.candidate-suggestions {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.candidate-suggestions legend {
+  margin-bottom: 6px;
+  color: var(--quiet);
+  font-size: 14px;
+  font-weight: 600;
+}
+.candidate-account {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px;
+}
+.candidate-account dt {
+  font-weight: 650;
+}
+.candidate-account dd {
+  margin: 2px 0 0;
+  color: var(--quiet);
+}
+.candidate-shell .candidate-error,
+.candidate-shell .candidate-success {
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+.candidate-shell .candidate-error {
+  color: #842334;
+  background: #fff0f2;
+}
+.candidate-shell .candidate-success {
+  color: #214e3c;
+  background: #eaf5ee;
+}
+@media (hover: hover) and (pointer: fine) {
+  .candidate-nav a:hover,
+  .candidate-metric:hover,
+  .candidate-secondary:hover {
+    background: #f4f2fe;
+  }
+  .candidate-inline-link:hover {
+    text-decoration: underline;
+  }
+}
+@media (max-width: 780px) {
+  .candidate-shell {
+    width: min(100% - 30px, 715px);
+    padding-top: 24px;
+  }
+  .candidate-layout {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .candidate-nav {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: start;
+    min-width: 0;
+  }
+}
+@media (max-width: 520px) {
+  .candidate-shell {
+    width: calc(100% - 24px);
+  }
+  .candidate-card {
+    padding: 15px;
+  }
+  .candidate-nav a {
+    font-size: 13px;
+    min-height: 40px;
+  }
+  .candidate-form-grid,
+  .candidate-inline-controls {
+    grid-template-columns: 1fr;
+  }
+  .candidate-item,
+  .candidate-job {
+    column-gap: 9px;
+  }
+  .candidate-item-main {
+    flex-basis: 145px;
+  }
+  .candidate-job .mark {
+    height: 38px;
+    width: 38px;
+  }
+}

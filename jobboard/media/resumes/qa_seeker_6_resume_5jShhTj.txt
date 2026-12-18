@@ -1,3 +1,0 @@
-Resume for Demo Seeker 6
-Education: BSc Computer Science
-Skills: django, postgresql, ui/ux

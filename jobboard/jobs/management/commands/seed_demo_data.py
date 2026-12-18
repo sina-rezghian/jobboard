@@ -1,4 +1,7 @@
 import random
+import secrets
+from django.conf import settings
+from django.core.management.base import CommandError
 from datetime import timedelta, time
 
 from django.contrib.auth import get_user_model
@@ -27,6 +30,8 @@ class Command(BaseCommand):
         parser.add_argument("--applications-per-seeker", type=int, default=3)
         parser.add_argument("--password", type=str, default="DemoPass123!")
         parser.add_argument("--seed", type=int, default=42)
+        parser.add_argument("--showcase", action="store_true", help="Use concise titles and interleave companies for a fresh local preview.")
+        parser.add_argument("--portfolio", action="store_true", help="Seed isolated read-only portfolio demonstration.")
         parser.add_argument("--wipe", action="store_true", help="Delete existing users starting with prefix before seeding.")
 
     def _skills(self, rnd, minimum=3, maximum=5):
@@ -80,6 +85,14 @@ class Command(BaseCommand):
         jobs_per_employer = max(1, int(opts["jobs_per_employer"]))
         apps_per_seeker = max(0, int(opts["applications_per_seeker"]))
         password = opts["password"]
+        if opts["portfolio"]:
+            if not settings.DEMO_MODE or opts["wipe"] or prefix != "demo":
+                raise CommandError("Portfolio seed requires DEMO_MODE and default prefix, without wipe")
+            if User.objects.exists() or Job.objects.exists():
+                self.stdout.write("Database already populated; portfolio seed skipped.")
+                return
+            password = secrets.token_urlsafe(48)
+            apps_per_seeker = 0
 
         if opts["wipe"]:
             User.objects.filter(username__startswith=f"{prefix}_").delete()
@@ -125,28 +138,32 @@ class Command(BaseCommand):
             user = self._make_user(username, email, User.Role.EMPLOYER, password)
 
             company_name = company_names[(i - 1) % len(company_names)]
+            if not opts["showcase"] or i > len(company_names):
+                company_name = f"{company_name} {i}"
             profile, _ = EmployerProfile.objects.get_or_create(
                 user=user,
                 defaults={
-                    "company_name": f"{company_name} {i}",
+                    "company_name": company_name,
                     "company_description": "Hiring across engineering, product, and data teams.",
                     "phone": f"+44-20-7000-{1000 + i}",
                     "website": "https://example.com",
                 },
             )
             if not profile.company_name:
-                profile.company_name = f"{company_name} {i}"
+                profile.company_name = company_name
                 profile.save(update_fields=["company_name"])
 
             for j in range(1, jobs_per_employer + 1):
                 title_base, description_base = job_templates[(j + i - 2) % len(job_templates)]
                 title = f"{title_base} - Team {i}.{j}"
+                if opts["showcase"] and j <= len(job_templates):
+                    title = title_base
                 location = location_pool[(i + j) % len(location_pool)]
                 min_salary = rnd.randint(35_000, 95_000)
                 max_salary = min_salary + rnd.randint(8_000, 35_000)
                 required_skills = self._skills(rnd)
 
-                job, _ = Job.objects.get_or_create(
+                job, created = Job.objects.get_or_create(
                     employer=profile,
                     title=title,
                     location=location,
@@ -161,6 +178,9 @@ class Command(BaseCommand):
                         "benefits": "Health insurance, flexible hours, learning budget",
                     },
                 )
+                if created and opts["showcase"]:
+                    age = (j - 1) * employers_n + i
+                    Job.objects.filter(pk=job.pk).update(created_at=timezone.now() - timedelta(hours=age))
                 created_jobs.append(job)
 
             employer_creds.append((username, password))
@@ -190,7 +210,7 @@ class Command(BaseCommand):
 
         
             resume = Resume.objects.filter(jobseeker=profile).order_by("-created_at").first()
-            if not resume:
+            if not resume and not opts["portfolio"]:
                 resume = Resume(
                     jobseeker=profile,
                     title="Primary Resume",
@@ -293,6 +313,8 @@ class Command(BaseCommand):
         self.stdout.write(f"Created/updated job seekers: {seekers_n}")
         self.stdout.write(f"Created/updated jobs target: {employers_n * jobs_per_employer}")
         self.stdout.write("")
+        if opts["portfolio"]:
+            return
         self.stdout.write("Sample credentials:")
         for username, pwd in employer_creds[:3]:
             self.stdout.write(f"  {username} / {pwd}")

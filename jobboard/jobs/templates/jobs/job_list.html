@@ -134,10 +134,10 @@
               <a class="btn btn-outline-secondary btn-sm" href="{% url 'job_detail' job.id %}">Details</a>
               {% if user.is_authenticated and user.role == 'jobseeker' %}
                 <a class="btn btn-primary btn-sm" href="{% url 'apply_job' job.id %}">Apply</a>
-                <a
+                <form method="post" action="{% url 'toggle_saved_job' job.id %}?next={{ request.get_full_path|urlencode }}" class="d-inline">{% csrf_token %}<button type="submit" 
                   class="btn btn-sm {% if job.id in saved_job_ids %}btn-success{% else %}btn-outline-secondary{% endif %}"
-                  href="{% url 'toggle_saved_job' job.id %}?next={{ request.get_full_path|urlencode }}"
-                >{% if job.id in saved_job_ids %}Saved{% else %}Save{% endif %}</a>
+                  
+                >{% if job.id in saved_job_ids %}Saved{% else %}Save{% endif %}</button></form>
               {% else %}
                 {% url 'apply_job' job.id as apply_url %}
                 <a class="btn btn-primary btn-sm" href="{% url 'login' %}?next={{ apply_url|urlencode }}">Apply</a>

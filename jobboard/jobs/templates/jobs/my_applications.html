@@ -86,7 +86,7 @@
               </td>
               <td>
                 {% if a.resume %}
-                  <a href="{{ a.resume.url }}" target="_blank" rel="noopener">Download</a>
+                  <a href="{% url 'application_resume_download' a.id %}" target="_blank" rel="noopener">Download</a>
                 {% else %}
                   —
                 {% endif %}

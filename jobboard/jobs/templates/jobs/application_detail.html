@@ -57,7 +57,7 @@
         <div class="mt-3 d-flex flex-wrap gap-2">
           <a class="btn btn-sm btn-outline-secondary" href="{% url 'schedule_interview' application.id %}?next={{ request.get_full_path|urlencode }}">Schedule / Update</a>
           {% if application.status != 'rejected' %}
-            <a class="btn btn-sm btn-outline-danger" href="{% url 'reject_application' application.id %}?next={{ request.get_full_path|urlencode }}">Reject</a>
+            <form method="post" action="{% url 'reject_application' application.id %}?next={{ request.get_full_path|urlencode }}" class="d-inline">{% csrf_token %}<button type="submit"  class="btn btn-sm btn-outline-danger" >Reject</button></form>
           {% endif %}
         </div>
       {% endif %}
@@ -76,7 +76,7 @@
         </div>
         <div>
           {% if application.resume %}
-            <a class="btn btn-outline-dark btn-sm" href="{{ application.resume.url }}" target="_blank" rel="noopener">Download</a>
+            <a class="btn btn-outline-dark btn-sm" href="{% url 'application_resume_download' application.id %}" target="_blank" rel="noopener">Download</a>
           {% endif %}
         </div>
       </div>

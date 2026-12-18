@@ -1,3 +1,0 @@
-Resume for Demo Seeker 5
-Education: Bootcamp Graduate
-Skills: ci/cd, django, java, linux, python
