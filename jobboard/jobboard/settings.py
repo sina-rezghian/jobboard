@@ -25,6 +25,13 @@ ALLOWED_HOSTS = (
     else _default_allowed_hosts
 )
 
+if DEMO_MODE and os.getenv("VERCEL"):
+    ALLOWED_HOSTS += [
+        os.environ[key]
+        for key in ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL")
+        if os.getenv(key)
+    ]
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -43,11 +50,11 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    "api.middleware.DemoBoundary",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "api.middleware.DemoBoundary",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -149,6 +156,10 @@ if os.getenv("AWS_STORAGE_BUCKET_NAME"):
             "file_overwrite": False,
         },
     }
+elif DEMO_MODE and not DEBUG:
+    # Portfolio resumes are generated from synthetic fixtures. A portfolio
+    # instance cannot accept files from visitors.
+    STORAGES["default"] = {"BACKEND": "django.core.files.storage.InMemoryStorage"}
 elif not DEBUG:
     raise ImproperlyConfigured("Private object storage is required in production")
 
@@ -212,5 +223,5 @@ LOGGING = {
 }
 
 FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:3000')
-DEMO_EMPLOYER_USERNAME = os.getenv('DEMO_EMPLOYER_USERNAME', 'demo_emp_1')
-DEMO_CANDIDATE_USERNAME = os.getenv('DEMO_CANDIDATE_USERNAME', 'demo_seeker_1')
+DEMO_TTL_SECONDS = max(60, int(os.getenv("DEMO_TTL_SECONDS", "7200")))
+DEMO_CAPACITY = max(1, int(os.getenv("DEMO_CAPACITY", "100")))
