@@ -149,6 +149,9 @@ if os.getenv("AWS_STORAGE_BUCKET_NAME"):
             "file_overwrite": False,
         },
     }
+elif DEMO_MODE and not DEBUG:
+    # The isolated portfolio demo never accepts uploads; no persistent files are needed.
+    STORAGES["default"] = {"BACKEND": "django.core.files.storage.InMemoryStorage"}
 elif not DEBUG:
     raise ImproperlyConfigured("Private object storage is required in production")
 
