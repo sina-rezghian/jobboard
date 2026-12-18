@@ -1,210 +1,241 @@
 # JobBoard
 
-A Django + PostgreSQL job board project with two roles (`employer`, `jobseeker`), custom user model, email/SMS activation demo, job search, applications workflow, dashboards, alerts, and recommendations.
+A full-stack recruitment platform connecting employers and job seekers through role-based workflows, job discovery, resume management, and application tracking.
 
-## 1. What This Project Includes
+Built with Django and PostgreSQL as a collaborative Computer Science project.
 
-- Role-based signup/login (`employer`, `jobseeker`)
-- Custom `accounts.User` model (Phase 3 requirement)
-- Session management + project-wide logging (Phase 3 requirement)
-- Email account activation via tokenized link (Phase 4 requirement)
-- SMS activation demo (bonus):
-  - user requests code from activation page (`Send code`)
-  - button shows `Pending...` while request is in-flight
-  - each send generates a new 6-digit code
-  - code is logged to `logs/sms_demo.log` and printed to terminal
-- Employer features:
-  - create/edit jobs (title, salary range, benefits, required skills, etc.)
-  - view submitted applications
-  - download resume file
-  - schedule interview
-  - reject application
-- Job seeker features:
-  - upload one latest resume
-  - browse/search/filter jobs
-  - apply to job
-  - track application status
-  - save jobs
-  - create job alerts
-  - view recommendation list based on profile/resume skills + education
-- In-app notifications + demo email/SMS logs
-- Seed command and script for realistic test/demo data
+## Overview
 
-## 2. Professor Requirements Coverage (from PDF)
+JobBoard provides a centralized recruitment workflow, from publishing job vacancies and discovering career opportunities to submitting applications, reviewing candidates, and scheduling interviews.
 
-### Phase-based requirements
+The platform includes distinct employer and job seeker dashboards, custom authentication, relational data modeling, notifications, and profile-based job recommendations.
 
-- Phase 1:
-  - apps defined (`accounts`, `jobs`, `resumes`)
-  - domain models and relations implemented
-- Phase 2:
-  - views, URLs, templates, forms implemented
-  - test/demo data command implemented (`seed_demo_data`)
-- Phase 3:
-  - custom user model implemented
-  - session management implemented
-  - logging implemented across core flows
-- Phase 4:
-  - custom managers/querysets implemented
-  - email verification implemented
-  - template inheritance implemented (`base.html`)
-  - reporting docs provided
-- Bonus:
-  - SMS verification demo implemented
-  - tests implemented
+## Key Features
 
-### JobBoard topic requirements
+### Employers
 
-- Employer side:
-  - signup/login: implemented
-  - define job with salary/benefits/skills: implemented
-  - list/edit own jobs: implemented
-  - view applications for job: implemented
-  - download resumes: implemented
-  - set interview date/time: implemented
-  - reject resume/application: implemented
-- Job seeker side:
-  - signup/login: implemented
-  - upload resume: implemented
-  - job list/details: implemented
-  - search by title/salary/skills: implemented
-  - apply for specific job: implemented
-  - track review result: implemented (`submitted/interview/rejected`)
-- Bonus:
-  - email/SMS notification for result changes: implemented
-  - recommendation by education/skills: implemented
+- Create and manage job listings.
+- Define salary ranges, required skills, experience levels, and benefits.
+- Review submitted applications and candidate resumes.
+- Schedule interviews and update application statuses.
+- Manage recruitment workflows and application notes.
+- Access a dedicated employer dashboard.
 
-## 3. Clean Project Structure
+### Job Seekers
 
-The project now uses one canonical runtime root:
+- Create and manage professional profiles.
+- Upload and manage resumes.
+- Search and filter job opportunities.
+- Submit applications and track their status.
+- Save interesting vacancies.
+- Configure personalized job alerts.
+- Discover recommended jobs based on skills and education.
+- Receive in-app notifications.
 
-- `manage.py` (repo root)
-- `jobboard/settings.py`
-- `accounts/`, `jobs/`, `resumes/` (top-level apps)
+### Authentication and Account Management
 
-A duplicate nested project tree was removed from active runtime paths and backed up to:
+- Custom Django user model.
+- Role-based registration and authorization.
+- Session-based authentication.
+- Token-based email account activation.
+- Simulated SMS verification for local development.
+- Separate employer and job seeker profiles.
 
-- `/home/srz2003/Documents/jobboard_legacy_backup_2026-02-10/`
+## Technology Stack
 
-## 4. Requirements
+| Layer | Technologies |
+|---|---|
+| Backend | Python, Django |
+| Frontend | Django Templates, HTML, CSS, JavaScript |
+| Database | PostgreSQL |
+| Data Access | Django ORM |
+| Authentication | Django Authentication, Sessions |
+| Testing | Django Test Framework |
+| Version Control | Git, GitHub |
+
+## Architecture
+
+The application is organized into three core Django applications:
+
+- **accounts** — Authentication, user profiles, account activation, and notifications.
+- **jobs** — Job listings, applications, dashboards, recommendations, alerts, and recruitment workflows.
+- **resumes** — Resume upload and management.
+
+The backend uses relational database models, custom managers, querysets, and database constraints to support application integrity and structured data access.
+
+## Project Structure
+
+```text
+jobboard/
+├── README.md
+└── jobboard/
+    ├── accounts/
+    ├── jobs/
+    ├── resumes/
+    ├── jobboard/
+    │   ├── settings.py
+    │   ├── urls.py
+    │   ├── asgi.py
+    │   └── wsgi.py
+    ├── templates/
+    ├── static/
+    ├── scripts/
+    ├── .env.example
+    ├── requirements.txt
+    └── manage.py
+```
+
+## Getting Started
+
+### Prerequisites
 
 - Python 3.11+
-- PostgreSQL 14+
+- PostgreSQL
+- Git
 - pip
 
-Install dependencies:
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/sina-rezghian/jobboard.git
+cd jobboard/jobboard
+```
+
+### 2. Create a Virtual Environment
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
+```
+
+On Windows PowerShell:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+### 3. Install Dependencies
+
+```bash
 pip install -r requirements.txt
 ```
 
-## 5. Environment Variables
+### 4. Configure Environment Variables
 
-Set values in `.env`:
+Copy `.env.example` to `.env` and configure your PostgreSQL database.
 
 ```env
+DJANGO_DEBUG=1
+DJANGO_SECRET_KEY=replace-with-a-secure-secret
+DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost
+
 DB_ENGINE=django.db.backends.postgresql
 DB_NAME=jobboard_db
 DB_USER=job_user
-DB_PASSWORD=YourStrongPassHere
+DB_PASSWORD=your-database-password
 DB_HOST=localhost
 DB_PORT=5432
+
 SMS_ACTIVATION_TTL_SECONDS=600
+SESSION_COOKIE_AGE=3600
 ```
 
-Optional:
-
-- `DJANGO_DEBUG=1`
-- `DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost`
-- `SESSION_COOKIE_AGE=3600`
-
-## 6. PostgreSQL Setup
-
-See `POSTGRES_SETUP.md` for full instructions.
-
-Critical note for tests:
-
-- DB user should have `CREATEDB` privilege so Django can create `test_...` databases.
-
-## 7. Run the Project
-
-Apply migrations:
+On macOS or Linux, export the environment variables:
 
 ```bash
-source .venv/bin/activate
-set -a; source .env; set +a
+set -a
+source .env
+set +a
+```
+
+On Windows, configure the equivalent environment variables in PowerShell.
+
+Create the PostgreSQL database and user before applying migrations. See `POSTGRES_SETUP.md` for additional database configuration instructions.
+
+### 5. Apply Database Migrations
+
+```bash
 python manage.py migrate
 ```
 
-Create admin:
-
-```bash
-python manage.py createsuperuser
-```
-
-Run server:
+### 6. Run the Application
 
 ```bash
 python manage.py runserver
 ```
 
-Open:
+Visit:
 
-- `http://127.0.0.1:8000/`
+- Application: http://127.0.0.1:8000/
+- Admin dashboard: http://127.0.0.1:8000/admin/
 
-## 8. Seed Demo Data
-
-Fast population script:
+To create an administrator account:
 
 ```bash
-scripts/insert_test_data.sh
+python manage.py createsuperuser
 ```
 
-Custom example:
+## Demo Data
+
+Populate the local development database with sample employers, job seekers, vacancies, and applications:
 
 ```bash
-scripts/insert_test_data.sh qa QATest123! 4 8 4 2
+python manage.py seed_demo_data
 ```
 
-Generated credentials file:
+Demo data is intended for local development and testing only.
 
-- `logs/test_users_<prefix>.txt`
+## Testing
 
-## 9. SMS Activation Flow (Current)
-
-1. User registers (account remains inactive).
-2. User opens `/accounts/sms-activate/`.
-3. User enters username and clicks `Send code`.
-4. Button switches to `Pending...` during request.
-5. New code is generated and logged:
-   - terminal output
-   - `logs/sms_demo.log`
-6. User enters code and activates account.
-
-## 10. Logs and Demo Artifacts
-
-- app log: `logs/jobboard.log`
-- SMS demo log: `logs/sms_demo.log`
-- SMS scoped logs: `logs/sms/*.jsonl`
-- Email demo log: `logs/email_demo.log`
-- Email outbox artifacts: `logs/email/` and `logs/email_outbox.txt`
-
-## 11. Validation Commands
+Run Django's built-in checks and test suite:
 
 ```bash
-set -a; source .env; set +a
 python manage.py check
 python manage.py makemigrations --check --dry-run
+python manage.py test
 ```
 
-If `manage.py test` fails with `permission denied to create database`, grant PostgreSQL `CREATEDB` to your DB user.
+The PostgreSQL test user may require permission to create a temporary test database.
 
-## 12. Key Apps
+## Development and Production Considerations
 
-- `accounts`: authentication, role handling, activation, notifications
-- `jobs`: job posting/search, applications, interview/reject flow, alerts, recommendations, dashboards
-- `resumes`: resume upload/list
+The existing email and SMS simulation workflows are intended for development and demonstrations.
 
+Before public deployment:
 
+- Configure a secure production secret key.
+- Disable Django debug mode.
+- Configure allowed hosts and trusted origins.
+- Use a production PostgreSQL database.
+- Move uploaded resumes to private, persistent object storage.
+- Replace local file-based logging with production logging.
+- Configure a real email provider or restrict activation to demo accounts.
+- Validate authentication, authorization, file access, and deployment settings.
+
+## Roadmap
+
+The next development phase focuses on transforming JobBoard into a modern API-driven recruitment platform.
+
+- [ ] Django REST Framework API
+- [ ] Next.js and TypeScript frontend
+- [ ] Modern, responsive employer and candidate dashboards
+- [ ] Secure production authentication
+- [ ] Persistent private resume storage
+- [ ] Cloud PostgreSQL integration
+- [ ] Automated API and browser testing
+- [ ] CI/CD pipeline
+- [ ] Vercel deployment
+- [ ] Public demonstration environment
+
+## Contributors
+
+Developed as a collaborative academic project.
+
+- [Sina Rezghian](https://github.com/sina-rezghian)
+- [Project Contributors](https://github.com/sina-rezghian/jobboard/graphs/contributors)
+
+## Portfolio
+
+Explore more of my technical and software engineering projects:
+
+[Technical Portfolio](https://sina-rezghian.github.io/)
