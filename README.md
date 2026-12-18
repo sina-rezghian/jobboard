@@ -101,6 +101,12 @@ E2E_DEMO=1 npm run test:e2e -- tests/demo.spec.ts
 
 The standard suite expects the showcase fixtures. Its authenticated checks use a dedicated candidate without a resume or saved jobs, a dedicated employer, and a shared test-only password supplied via `E2E_USERNAME`, `E2E_EMPLOYER` and `E2E_PASSWORD`. The demo suite provisions its own temporary workspace. For checks against a deployment, set `E2E_BASE_URL` to that frontend origin. The production branch workflow runs the scenario after both Vercel projects report their deployments.
 
+## Verified results
+
+Release `98cba68` passed 39 Django tests on PostgreSQL, Django and migration checks, OpenAPI validation, ESLint, TypeScript, and the Next.js production build. Eight standard and two demo Playwright tests passed against locally served production builds.
+
+The two demo tests also passed against the public Vercel deployment. The live scenario published a vacancy, applied with a sample PDF, scheduled an interview, verified the candidate notification after a refresh, checked an independent visitor session, and reset the original sandbox. [Production verification run](https://github.com/sina-rezghian/jobboard/actions/runs/50375219009).
+
 ## Deploy
 
 The portfolio uses the `portfolio-demo` branch and two Vercel projects backed by a dedicated Neon database. See the [deployment guide](docs/deployment.md) for branch, migration, environment variable and verification steps. Django needs a stable secret key, exact allowed hosts and CSRF origins, and a TLS connection to PostgreSQL. Real-user deployments also need private object storage and a real email provider.
