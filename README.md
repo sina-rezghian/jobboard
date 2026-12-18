@@ -1,193 +1,54 @@
 # JobBoard
 
-A full-stack recruitment platform connecting employers and job seekers through role-based workflows, job discovery, resume management, and application tracking.
+JobBoard connects candidates and employers through UK job search, applications and interviews. The frontend migration is incremental. Both interfaces share Django sessions and PostgreSQL data.
 
-Built with Django and PostgreSQL as a collaborative Computer Science project.
+| Component | Responsibilities |
+| --- | --- |
+| `frontend/` | Next.js 16 App Router, React 19 and TypeScript. Search, job details, filters, sorting, pagination, bookmarks, sign-in, candidate and employer registration, and email verification. |
+| `jobboard/api/` | Django REST Framework endpoints under `/api/v1/`. Browse the schema at `/api/v1/docs/`. |
+| `jobboard/accounts/` | Role-based access, profiles, activation, sessions and notifications. |
+| `jobboard/jobs/` | Listings, application tracking, recommendations, alerts, hiring decisions and interviews. |
+| `jobboard/resumes/` | Private PDF uploads and permission-checked downloads. |
 
-## Overview
+Application forms, resume uploads, vacancy publishing and dashboards still use Django templates. Next.js proxies those routes and their static assets so a signed-in user can continue without another login. A candidate without a resume goes to the upload form before applying. Uploading a PDF replaces the previous resume. The Django admin remains on the backend host.
 
-JobBoard provides a centralized recruitment workflow, from publishing job vacancies and discovering career opportunities to submitting applications, reviewing candidates, and scheduling interviews.
+## Local development
 
-The platform includes distinct employer and job seeker dashboards, custom authentication, relational data modeling, notifications, and profile-based job recommendations.
+Use Python 3.11+, PostgreSQL 16 or 17, Node.js 22 or 24, and npm. Run the two services in separate terminals. The examples assume a local PostgreSQL role and database named `jobboard`. The role needs permission to create a temporary database for tests. Alternatively run `docker compose up -d db` from the repository root and use port 55432 with the local credentials configured in Compose.
 
-## Key Features
+### Django
 
-### Employers
-
-- Create and manage job listings.
-- Define salary ranges, required skills, experience levels, and benefits.
-- Review submitted applications and candidate resumes.
-- Schedule interviews and update application statuses.
-- Manage recruitment workflows and application notes.
-- Access a dedicated employer dashboard.
-
-### Job Seekers
-
-- Create and manage professional profiles.
-- Upload and manage resumes.
-- Search and filter job opportunities.
-- Submit applications and track their status.
-- Save interesting vacancies.
-- Configure personalized job alerts.
-- Discover recommended jobs based on skills and education.
-- Receive in-app notifications.
-
-### Authentication and Account Management
-
-- Custom Django user model.
-- Role-based registration and authorization.
-- Session-based authentication.
-- Token-based email account activation.
-- Simulated SMS verification for local development.
-- Separate employer and job seeker profiles.
-
-## Technology Stack
-
-| Layer | Technologies |
-|---|---|
-| Backend | Python, Django |
-| Frontend | Django Templates, HTML, CSS, JavaScript |
-| Database | PostgreSQL |
-| Data Access | Django ORM |
-| Authentication | Django Authentication, Sessions |
-| Testing | Django Test Framework |
-| Version Control | Git, GitHub |
-
-## Architecture
-
-The application is organized into three core Django applications:
-
-- **accounts** — Authentication, user profiles, account activation, and notifications.
-- **jobs** — Job listings, applications, dashboards, recommendations, alerts, and recruitment workflows.
-- **resumes** — Resume upload and management.
-
-The backend uses relational database models, custom managers, querysets, and database constraints to support application integrity and structured data access.
-
-## Project Structure
-
-```text
-jobboard/
-├── README.md
-└── jobboard/
-    ├── accounts/
-    ├── jobs/
-    ├── resumes/
-    ├── jobboard/
-    │   ├── settings.py
-    │   ├── urls.py
-    │   ├── asgi.py
-    │   └── wsgi.py
-    ├── templates/
-    ├── static/
-    ├── scripts/
-    ├── .env.example
-    ├── requirements.txt
-    └── manage.py
-```
-
-## Getting Started
-
-### Prerequisites
-
-- Python 3.11+
-- PostgreSQL
-- Git
-- pip
-
-### 1. Clone the Repository
+From the repository root, set `DB_PASSWORD` through your shell or a private environment file when password authentication is required. Django reads exported variables. Keep the same private development `DJANGO_SECRET_KEY` between restarts to preserve sessions and verification links. Debug mode otherwise creates a new key at startup.
 
 ```bash
-git clone https://github.com/sina-rezghian/jobboard.git
-cd jobboard/jobboard
-```
-
-### 2. Create a Virtual Environment
-
-```bash
+cd jobboard
 python3 -m venv .venv
 source .venv/bin/activate
-```
-
-On Windows PowerShell:
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-### 3. Install Dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### 4. Configure Environment Variables
-
-Copy `.env.example` to `.env` and configure your PostgreSQL database.
-
-```env
-DJANGO_DEBUG=1
-DJANGO_SECRET_KEY=replace-with-a-secure-secret
-DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost
-
-DB_ENGINE=django.db.backends.postgresql
-DB_NAME=jobboard_db
-DB_USER=job_user
-DB_PASSWORD=your-database-password
-DB_HOST=localhost
-DB_PORT=5432
-
-SMS_ACTIVATION_TTL_SECONDS=600
-SESSION_COOKIE_AGE=3600
-```
-
-On macOS or Linux, export the environment variables:
-
-```bash
-set -a
-source .env
-set +a
-```
-
-On Windows, configure the equivalent environment variables in PowerShell.
-
-Create the PostgreSQL database and user before applying migrations. See `POSTGRES_SETUP.md` for additional database configuration instructions.
-
-### 5. Apply Database Migrations
-
-```bash
+python -m pip install -r requirements.txt
+export DB_HOST=127.0.0.1 DB_PORT=5432 DB_NAME=jobboard DB_USER=jobboard
+export FRONTEND_URL=http://localhost:3000
+export CSRF_TRUSTED_ORIGINS=http://localhost:3000
 python manage.py migrate
+python manage.py runserver 127.0.0.1:8000
 ```
 
-### 6. Run the Application
+On an **isolated local database**, run `python manage.py seed_demo_data --showcase` for 30 synthetic vacancies across six employers. This optional command sets predictable demo passwords, prints credentials and may reset matching demo users. Never run it against real accounts. Registration emails print to the Django console in development. Open the link and confirm verification before signing in.
+
+### Next.js
 
 ```bash
-python manage.py runserver
+cd frontend
+npm ci
+npm run dev
 ```
 
-Visit:
+Open [JobBoard](http://localhost:3000). Set `DJANGO_ORIGIN` in `frontend/.env.local` only if Django runs somewhere other than `http://127.0.0.1:8000`. Use a bare origin without a trailing slash. The browser uses same-origin requests. Session mutations fetch a CSRF token from `auth/session/` and send it in the request header.
 
-- Application: http://127.0.0.1:8000/
-- Admin dashboard: http://127.0.0.1:8000/admin/
+The API accepts repeated `job_type` and `experience_level` values. Choices within each group match any selected value. Groups combine with the keyword, location and salary filters. Omitting `cover_letter_required` includes both options.
 
-To create an administrator account:
+## Verification
 
-```bash
-python manage.py createsuperuser
-```
-
-## Demo Data
-
-Populate the local development database with sample employers, job seekers, vacancies, and applications:
-
-```bash
-python manage.py seed_demo_data
-```
-
-Demo data is intended for local development and testing only.
-
-## Testing
-
-Run Django's built-in checks and test suite:
+Run the following from `jobboard/` with the virtual environment active and the development database configured.
 
 ```bash
 python manage.py check
@@ -195,47 +56,23 @@ python manage.py makemigrations --check --dry-run
 python manage.py test
 ```
 
-The PostgreSQL test user may require permission to create a temporary test database.
+From `frontend/`, stop the dev server before checking the production build.
 
-## Development and Production Considerations
+```bash
+npm run lint
+npm run typecheck
+npm run build
+npm start
+```
 
-The existing email and SMS simulation workflows are intended for development and demonstrations.
+In another terminal under `frontend/`, run `npx playwright install chromium` or set `CHROMIUM_PATH` to an installed Chromium executable. Run `npm run test:e2e` with Django and Next.js running and the showcase dataset loaded. The tests cover desktop, tablet and phone layouts, reduced motion, search, empty results, retry, sorting and pagination.
 
-Before public deployment:
+Two additional browser tests require dedicated local accounts. Set `E2E_USERNAME` for an active candidate with no saved jobs, resume or applications, `E2E_EMPLOYER` for an active employer, and `E2E_PASSWORD` for their shared test-only password. Missing credentials skip the corresponding test. The candidate test adds and removes a bookmark. Use an isolated test database.
 
-- Configure a secure production secret key.
-- Disable Django debug mode.
-- Configure allowed hosts and trusted origins.
-- Use a production PostgreSQL database.
-- Move uploaded resumes to private, persistent object storage.
-- Replace local file-based logging with production logging.
-- Configure a real email provider or restrict activation to demo accounts.
-- Validate authentication, authorization, file access, and deployment settings.
+## Vercel and production
 
-## Roadmap
-
-The next development phase focuses on transforming JobBoard into a modern API-driven recruitment platform.
-
-- [ ] Django REST Framework API
-- [ ] Next.js and TypeScript frontend
-- [ ] Modern, responsive employer and candidate dashboards
-- [ ] Secure production authentication
-- [ ] Persistent private resume storage
-- [ ] Cloud PostgreSQL integration
-- [ ] Automated API and browser testing
-- [ ] CI/CD pipeline
-- [ ] Vercel deployment
-- [ ] Public demonstration environment
-
-## Contributors
-
-Developed as a collaborative academic project.
-
-- [Sina Rezghian](https://github.com/sina-rezghian)
-- [Project Contributors](https://github.com/sina-rezghian/jobboard/graphs/contributors)
-
-## Portfolio
-
-Explore more of my technical and software engineering projects:
-
-[Technical Portfolio](https://sina-rezghian.github.io/)
+1. Deploy Django separately behind HTTPS. Configure the backend with `DJANGO_DEBUG=0`, a persistent `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, a TLS-capable PostgreSQL `DATABASE_URL`, and private object storage using `AWS_STORAGE_BUCKET_NAME`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_S3_REGION_NAME`. Restrict access to uploaded files. Configure a real email backend and sender for activation. The production default discards mail.
+2. Run `python manage.py migrate`, `python manage.py createcachetable`, `python manage.py collectstatic --noinput` and `python manage.py check --deploy`. Serve `jobboard.wsgi:application` with Gunicorn behind a trusted proxy that sets the HTTPS forwarding header.
+3. Set the Vercel project root to `frontend`, select Next.js, and set `DJANGO_ORIGIN` to the public HTTPS backend origin before building. Redeploy after changing it. Keep database, storage, email and Django secrets exclusively on the backend.
+4. Set Django's `FRONTEND_URL` to the canonical frontend origin and `CSRF_TRUSTED_ORIGINS` to the comma-separated list of trusted frontend origins. Include only approved hosts. Verify registration, cookies, bookmarks, form submissions and private file handling against each deployment.
+5. For a separate read-only portfolio deployment, use synthetic data and `DEMO_MODE=1`. The backend restricts writes and disables Django template routes in this mode. Keep demo access disabled for real users.

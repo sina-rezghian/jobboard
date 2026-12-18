@@ -1,4 +1,4 @@
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.core.cache import cache
 from django.utils import timezone
@@ -6,7 +6,13 @@ from django.utils import timezone
 from .models import User
 
 
+@override_settings(DEBUG=True)
 class SmsActivationTests(TestCase):
+    @override_settings(DEBUG=False)
+    def test_simulation_unavailable_in_production(self):
+        for route in ("sms_activate", "sms_send_code"):
+            self.assertEqual(self.client.post(reverse(route)).status_code, 404)
+
     def test_sms_activate_success(self):
         u = User.objects.create_user(username="u1", password="pass", role="jobseeker", email="u1@example.com", is_active=False, is_email_verified=False)
         cache.set(f"sms_activation:{u.pk}", "123456", timeout=600)

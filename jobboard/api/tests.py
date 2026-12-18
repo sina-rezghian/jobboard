@@ -24,6 +24,13 @@ class WorkflowTests(TestCase):
         JobSeekerProfile.objects.create(user=self.other_candidate, full_name='Taylor West')
         self.job = Job.objects.create(employer=self.employer_profile, title='Python Engineer', description='Build Django services', location='London', min_salary=50000, max_salary=75000, required_skills='Python, Django')
 
+    def test_missing_cover_letter_filter_includes_both_options(self):
+        Job.objects.create(employer=self.employer_profile, title="Designer", location="London", cover_letter_required=True)
+        url = self.endpoint("jobs")
+        self.assertEqual(self.client.get(url).data["count"], 2)
+        for choice in ("true", "false"):
+            self.assertEqual(self.client.get(url, {"cover_letter_required": choice}).data["count"], 1)
+
     def endpoint(self, path):
         return f'/api/v1/{path}/'
 
@@ -53,6 +60,14 @@ class WorkflowTests(TestCase):
         response = self.client.post(self.endpoint('auth/verify'), {key: value[0] for key, value in query.items()}, format='json')
         self.assertEqual(response.status_code, 200)
         self.assertTrue(User.objects.get(username='fresh').is_active)
+
+    def test_combined_job_facets(self):
+        Job.objects.create(employer=self.employer_profile, title="Designer", location="London", job_type="contract", experience_level="lead")
+        url = self.endpoint("jobs")
+        choices = {"job_type": ["contract", "full_time"]}
+        self.assertEqual(self.client.get(url, choices).data["count"], 2)
+        self.assertEqual(self.client.get(url, {**choices, "experience_level": "lead"}).data["count"], 1)
+        self.assertEqual(self.client.get(url, {"job_type": "invalid"}).status_code, 400)
 
     def test_search_filter_and_publish(self):
         self.assertEqual(self.client.get(self.endpoint('jobs'), {'q': 'Django', 'min_salary': 60000}).data['count'], 1)

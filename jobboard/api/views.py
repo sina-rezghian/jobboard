@@ -172,11 +172,20 @@ class JobViewSet(viewsets.ReadOnlyModelViewSet):
         queryset = public_jobs(self.request.user)
         if self.action != 'list':
             return queryset
-        filters = JobSearchSerializer(data=self.request.query_params)
+        # A QueryDict makes DRF infer False for omitted HTML checkboxes.
+        params = self.request.query_params.dict()
+        facets = ('job_type', 'experience_level')
+        for field in facets:
+            params[field] = [v for v in self.request.query_params.getlist(field) if v]
+        filters = JobSearchSerializer(data=params)
         filters.is_valid(raise_exception=True)
         values = dict(filters.validated_data)
         location = values.pop('location', '')
         sort = values.pop('sort')
+        for field in facets:
+            choices = values.pop(field, None)
+            if choices:
+                queryset = queryset.filter(**{f'{field}__in': choices})
         queryset = queryset.search(**values)
         if location:
             queryset = queryset.filter(location__icontains=location)

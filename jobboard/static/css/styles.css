@@ -1,38 +1,30 @@
 :root{
-  --brand: #3bb3ff;
-  --brand-2:#1f8ed6;
+  --brand: #5c40dc;
+  --brand-2:#4731b8;
 }
 
 .navbar-brand .dot{ color: var(--brand); }
 
-.hero{
-  background: linear-gradient(135deg, rgba(59,179,255,.15), rgba(59,179,255,.05));
-  border: 1px solid rgba(0,0,0,.05);
-}
 
-.job-card{
-  transition: transform .15s ease, box-shadow .15s ease;
+:root, [data-bs-theme="light"] {
+  --bs-primary-rgb: 92,64,220;
+  --bs-link-color-rgb: 83,57,201;
+  --bs-body-color: #191a2d;
+  --bs-tertiary-bg: #fafafd;
+  --bs-border-color: #e4e5ed;
+  --bs-border-radius: .65rem;
 }
-.job-card:hover{
-  transform: translateY(-2px);
-  box-shadow: 0 .5rem 1.5rem rgba(0,0,0,.08);
+.btn-primary {
+  --bs-btn-bg: var(--brand);
+  --bs-btn-border-color: var(--brand);
+  --bs-btn-hover-bg: var(--brand-2);
+  --bs-btn-hover-border-color: var(--brand-2);
 }
-
-.mini-company{
-  border: 1px solid rgba(0,0,0,.06);
-  transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
-}
-
-.mini-company:hover{
-  border-color: rgba(13,110,253,.4);
-  box-shadow: 0 .5rem 1rem rgba(13,110,253,.08);
-  transform: translateY(-1px);
-}
-
-.badge-soft{
-  background: rgba(59,179,255,.12);
-  color: var(--brand-2);
-  border: 1px solid rgba(59,179,255,.25);
+.hero,.badge-soft {background:#f2f1ff;color:var(--brand-2)}
+.card {border-radius:1rem}
+.navbar-brand,h1,h2,h3 {letter-spacing:-.035em}
+@media (hover:hover) and (pointer:fine) {
+  .job-card:hover,.mini-company:hover {border-color:#b9adef}
 }
 
 body{
@@ -41,7 +33,7 @@ body{
 
 .job-card .h5 a,
 .job-card .h6 a{
-  color: #0d6efd;
+  color: var(--brand);
 }
 
 .job-card .h5 a:hover,

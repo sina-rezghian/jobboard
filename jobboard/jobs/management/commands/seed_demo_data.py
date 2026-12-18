@@ -27,6 +27,7 @@ class Command(BaseCommand):
         parser.add_argument("--applications-per-seeker", type=int, default=3)
         parser.add_argument("--password", type=str, default="DemoPass123!")
         parser.add_argument("--seed", type=int, default=42)
+        parser.add_argument("--showcase", action="store_true", help="Use concise titles and interleave companies for a fresh local preview.")
         parser.add_argument("--wipe", action="store_true", help="Delete existing users starting with prefix before seeding.")
 
     def _skills(self, rnd, minimum=3, maximum=5):
@@ -125,28 +126,32 @@ class Command(BaseCommand):
             user = self._make_user(username, email, User.Role.EMPLOYER, password)
 
             company_name = company_names[(i - 1) % len(company_names)]
+            if not opts["showcase"] or i > len(company_names):
+                company_name = f"{company_name} {i}"
             profile, _ = EmployerProfile.objects.get_or_create(
                 user=user,
                 defaults={
-                    "company_name": f"{company_name} {i}",
+                    "company_name": company_name,
                     "company_description": "Hiring across engineering, product, and data teams.",
                     "phone": f"+44-20-7000-{1000 + i}",
                     "website": "https://example.com",
                 },
             )
             if not profile.company_name:
-                profile.company_name = f"{company_name} {i}"
+                profile.company_name = company_name
                 profile.save(update_fields=["company_name"])
 
             for j in range(1, jobs_per_employer + 1):
                 title_base, description_base = job_templates[(j + i - 2) % len(job_templates)]
                 title = f"{title_base} - Team {i}.{j}"
+                if opts["showcase"] and j <= len(job_templates):
+                    title = title_base
                 location = location_pool[(i + j) % len(location_pool)]
                 min_salary = rnd.randint(35_000, 95_000)
                 max_salary = min_salary + rnd.randint(8_000, 35_000)
                 required_skills = self._skills(rnd)
 
-                job, _ = Job.objects.get_or_create(
+                job, created = Job.objects.get_or_create(
                     employer=profile,
                     title=title,
                     location=location,
@@ -161,6 +166,9 @@ class Command(BaseCommand):
                         "benefits": "Health insurance, flexible hours, learning budget",
                     },
                 )
+                if created and opts["showcase"]:
+                    age = (j - 1) * employers_n + i
+                    Job.objects.filter(pk=job.pk).update(created_at=timezone.now() - timedelta(hours=age))
                 created_jobs.append(job)
 
             employer_creds.append((username, password))
